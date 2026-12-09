@@ -127,6 +127,109 @@ TEST_CASE("A single Inf or NaN sample does not latch the gain")
     }
 }
 
+TEST_CASE("A bypass crossfade survives blocks larger than prepareToPlay")
+{
+    constexpr int prepareSize = 64;
+    const int total = LindirGBusAudioProcessor::bypassDryCapacity + 2048;
+
+    const auto render = [&](bool oneBlock)
+    {
+        LindirGBusAudioProcessor processor;
+        testing::prepare(processor, 2, 48000.0, prepareSize);
+        testing::setParameter(processor, ids::threshold, -30.0f);
+        runSquare(processor, 1.0f, 800, prepareSize);
+
+        testing::setParameter(processor, ids::bypass, 1.0f);
+        juce::AudioBuffer<float> buffer(2, total);
+        testing::fillSquare(buffer, 0, 1.0f);
+        testing::fillSquare(buffer, 1, 1.0f);
+        juce::MidiBuffer midi;
+
+        if (oneBlock)
+        {
+            processor.processBlock(buffer, midi);
+        }
+        else
+        {
+            for (int offset = 0; offset < total; offset += prepareSize)
+            {
+                const int count = std::min(prepareSize, total - offset);
+                juce::AudioBuffer<float> view(buffer.getArrayOfWritePointers(), 2, offset, count);
+                processor.processBlock(view, midi);
+            }
+        }
+
+        return buffer;
+    };
+
+    // One block bigger than both the prepared size and the dry capacity, against
+    // the same fade split into prepared-sized blocks.
+    const auto large = render(true);
+    const auto small = render(false);
+    CHECK(testing::maxAbsDiff(large, small, 2) < 1.0e-4f);
+
+    float worst = 0.0f;
+    float previous = std::abs(large.getSample(0, 0));
+    bool finite = std::isfinite(previous);
+
+    for (int sample = 0; sample < total; ++sample)
+    {
+        for (int channel = 0; channel < 2; ++channel)
+            finite = finite && std::isfinite(large.getSample(channel, sample));
+
+        const float gain = std::abs(large.getSample(0, sample));
+
+        if (sample > 0)
+            worst = std::max(worst, std::abs(gain - previous));
+
+        previous = gain;
+    }
+
+    CHECK(finite);
+    CHECK(std::abs(large.getSample(0, 0)) < 0.5f);
+    CHECK(worst < 0.01f);
+    // The ramp is 10 ms, so a chunk boundary past it must still be unity.
+    // A chunk that restarted the ramp would jump back to the compressed level.
+    CHECK(std::abs(large.getSample(0, LindirGBusAudioProcessor::bypassDryCapacity)) == Approx(1.0f).margin(1.0e-4));
+    CHECK(std::abs(large.getSample(0, total - 1)) == Approx(1.0f).margin(1.0e-4));
+}
+
+TEST_CASE("Re-preparing mid bypass ramp keeps the ramp moving")
+{
+    LindirGBusAudioProcessor processor;
+    testing::prepare(processor, 2, 48000.0, 480);
+    testing::setParameter(processor, ids::threshold, -30.0f);
+    runSquare(processor, 1.0f, 50);
+
+    testing::setParameter(processor, ids::bypass, 1.0f);
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> first(2, 240);
+    testing::fillSquare(first, 0, 1.0f);
+    testing::fillSquare(first, 1, 1.0f);
+    processor.processBlock(first, midi);
+
+    const float before = std::abs(first.getSample(0, 239));
+    REQUIRE(before > 0.2f);
+    REQUIRE(before < 0.9f);
+
+    processor.setRateAndBufferSizeDetails(48000.0, 256);
+    processor.prepareToPlay(48000.0, 256);
+
+    juce::AudioBuffer<float> next(2, 64);
+    testing::fillSquare(next, 0, 1.0f);
+    testing::fillSquare(next, 1, 1.0f);
+    processor.processBlock(next, midi);
+
+    const float after = std::abs(next.getSample(0, 0));
+    CHECK(std::abs(after - before) < 0.02f);
+
+    juce::AudioBuffer<float> rest(2, 480);
+    testing::fillSquare(rest, 0, 1.0f);
+    testing::fillSquare(rest, 1, 1.0f);
+    processor.processBlock(rest, midi);
+    CHECK(std::abs(rest.getSample(0, 479)) == Approx(1.0f).margin(1.0e-4));
+}
+
 TEST_CASE("Switching bypass ramps over 10 ms instead of clicking")
 {
     LindirGBusAudioProcessor processor;
