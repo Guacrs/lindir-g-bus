@@ -49,6 +49,10 @@ public:
     PluginState& getState() noexcept { return state; }
     const PluginState& getState() const noexcept { return state; }
 
+    // Dry-copy capacity reserved for the bypass crossfade. prepareToPlay sizes
+    // at least this many samples so processBlock never allocates.
+    static constexpr int bypassDryCapacity = 8192;
+
     // Lock-free reads for the editor.
     float getGainReductionDb() const noexcept { return compressor.blockReductionDb(); }
     // Largest reduction since the editor last asked, so the needle sees peaks
@@ -58,6 +62,10 @@ public:
 
 private:
     CompressorSettings settingsFromState() const noexcept;
+    // Crossfade dry and compressed audio. Uses the buffer prepared in
+    // prepareToPlay, and smaller stack chunks if a block is still larger.
+    // Does not allocate.
+    void crossfadeBypass(juce::AudioBuffer<float>& main, const juce::AudioBuffer<float>* sidechain);
 
     static constexpr double bypassFadeSeconds = 0.01;
 

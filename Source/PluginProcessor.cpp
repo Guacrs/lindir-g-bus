@@ -4,6 +4,8 @@
 #include "PluginProcessor.h"
 #include "UI/PluginEditor.h"
 
+#include <algorithm>
+
 namespace lindirg
 {
 
@@ -37,16 +39,34 @@ CompressorSettings LindirGBusAudioProcessor::settingsFromState() const noexcept
 void LindirGBusAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     // A second prepare (a buffer-size change) keeps the detectors, the fade,
-    // and the ramps where they are; see BusCompressor::prepare.
+    // the make-up ramps, and the bypass crossfade where they are.
     const bool first = ! compressor.isPrepared();
     compressor.setSettings(settingsFromState(), first);
     compressor.prepare(sampleRate, samplesPerBlock);
 
-    const bool bypassed = state.isBypassed();
-    inAmount.reset(sampleRate, bypassFadeSeconds);
-    inAmount.setCurrentAndTargetValue(bypassed ? 0.0f : 1.0f);
-    wasBypassed = bypassed;
-    dry.setSize(2, std::max(1, samplesPerBlock), false, false, true);
+    if (first)
+    {
+        const bool bypassed = state.isBypassed();
+        inAmount.reset(sampleRate, bypassFadeSeconds);
+        inAmount.setCurrentAndTargetValue(bypassed ? 0.0f : 1.0f);
+        wasBypassed = bypassed;
+    }
+    else
+    {
+        // reset() snaps the smoother to its target. Put the in-progress ramp
+        // back so a buffer-size change does not finish the bypass early.
+        const float current = inAmount.getCurrentValue();
+        const float target = inAmount.getTargetValue();
+        inAmount.reset(sampleRate, bypassFadeSeconds);
+        inAmount.setCurrentAndTargetValue(current);
+        inAmount.setTargetValue(target);
+    }
+
+    // Sized here, on the calling thread. processBlock only reads this storage.
+    const int drySamples = std::max(samplesPerBlock, bypassDryCapacity);
+    if (dry.getNumChannels() < 2 || dry.getNumSamples() < drySamples)
+        dry.setSize(2, drySamples, false, false, true);
+
     setLatencySamples(0);
 }
 
@@ -125,35 +145,76 @@ void LindirGBusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     if (state.getSidechainSource() == SidechainSource::external && isSidechainConnected())
         sidechain = getBusBuffer(buffer, true, 1);
 
-    const auto* key = sidechain.getNumChannels() > 0 ? &sidechain : nullptr;
+    crossfadeBypass(main, sidechain.getNumChannels() > 0 ? &sidechain : nullptr);
+}
+
+void LindirGBusAudioProcessor::crossfadeBypass(juce::AudioBuffer<float>& main,
+                                               const juce::AudioBuffer<float>* sidechain)
+{
+    const int channels = main.getNumChannels();
+    const int numSamples = main.getNumSamples();
+
+    if (channels <= 0 || numSamples <= 0)
+        return;
 
     if (! inAmount.isSmoothing())
     {
-        compressor.process(main, key);
+        compressor.process(main, sidechain);
         return;
     }
 
-    // Switching IN or bypass: crossfade the compressed and dry signals over
-    // 10 ms so the switch does not click.
-    const int channels = main.getNumChannels();
+    // The dry buffer was sized in prepareToPlay. A still-larger block is
+    // crossfaded in chunks that fit in it. One-sample stack copies cover a
+    // block that arrives before prepare. Neither path allocates.
+    const int capacity = channels <= dry.getNumChannels() ? dry.getNumSamples() : 0;
+    float* const* mainPtrs = main.getArrayOfWritePointers();
+    const int blendChannels = std::min(channels, 2);
 
-    if (dry.getNumChannels() < channels || dry.getNumSamples() < numSamples)
-        dry.setSize(std::max(channels, dry.getNumChannels()), numSamples, false, false, true);
+    int offset = 0;
 
-    for (int channel = 0; channel < channels; ++channel)
-        dry.copyFrom(channel, 0, main, channel, 0, numSamples);
-
-    compressor.process(main, key);
-
-    for (int sample = 0; sample < numSamples; ++sample)
+    while (offset < numSamples)
     {
-        const float in = inAmount.getNextValue();
+        const int count = capacity > 0 ? std::min(capacity, numSamples - offset) : 1;
+        float saved[2] {};
 
-        for (int channel = 0; channel < channels; ++channel)
+        if (capacity > 0)
         {
-            const float wet = main.getSample(channel, sample);
-            main.setSample(channel, sample, dry.getSample(channel, sample) + in * (wet - dry.getSample(channel, sample)));
+            for (int channel = 0; channel < blendChannels; ++channel)
+                dry.copyFrom(channel, 0, main, channel, offset, count);
         }
+        else
+        {
+            for (int channel = 0; channel < blendChannels; ++channel)
+                saved[channel] = mainPtrs[channel][offset];
+        }
+
+        juce::AudioBuffer<float> mainChunk(mainPtrs, channels, offset, count);
+        const juce::AudioBuffer<float>* key = nullptr;
+        juce::AudioBuffer<float> keyChunk;
+
+        if (sidechain != nullptr && sidechain->getNumChannels() > 0
+            && sidechain->getNumSamples() >= offset + count)
+        {
+            keyChunk = juce::AudioBuffer<float>(const_cast<float**>(sidechain->getArrayOfReadPointers()),
+                                                sidechain->getNumChannels(), offset, count);
+            key = &keyChunk;
+        }
+
+        compressor.process(mainChunk, key);
+
+        for (int sample = 0; sample < count; ++sample)
+        {
+            const float in = inAmount.getNextValue();
+
+            for (int channel = 0; channel < blendChannels; ++channel)
+            {
+                const float wet = mainPtrs[channel][offset + sample];
+                const float undried = capacity > 0 ? dry.getSample(channel, sample) : saved[channel];
+                mainPtrs[channel][offset + sample] = undried + in * (wet - undried);
+            }
+        }
+
+        offset += count;
     }
 }
 
