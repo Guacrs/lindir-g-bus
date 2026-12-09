@@ -129,7 +129,16 @@ int PluginState::choiceIndex(const std::atomic<float>* value, int count) noexcep
     return juce::jlimit(0, count - 1, index);
 }
 
-float PluginState::getThresholdDb() const noexcept { return threshold->load(std::memory_order_relaxed); }
+// Threshold and make-up move in 0.1 dB steps. Rounding the value read back to
+// that step removes the float error of the range's snapping, which differs
+// between compilers (Apple clang fuses the multiply-add), so 0 dB of make-up
+// is exactly 0 and unity gain stays bit-exact on every platform.
+static float toTenthDb(float value) noexcept
+{
+    return std::round(value * 10.0f) / 10.0f;
+}
+
+float PluginState::getThresholdDb() const noexcept { return toTenthDb(threshold->load(std::memory_order_relaxed)); }
 int PluginState::getRatioIndex() const noexcept { return choiceIndex(ratio, ratioCount); }
 float PluginState::getRatio() const noexcept { return ratioValues[getRatioIndex()]; }
 int PluginState::getAttackIndex() const noexcept { return choiceIndex(attack, attackCount); }
@@ -143,7 +152,7 @@ float PluginState::getReleaseSeconds() const noexcept
     return index == releaseAutoIndex ? 0.0f : releaseSeconds[index];
 }
 
-float PluginState::getMakeupDb() const noexcept { return makeup->load(std::memory_order_relaxed); }
+float PluginState::getMakeupDb() const noexcept { return toTenthDb(makeup->load(std::memory_order_relaxed)); }
 float PluginState::getMix() const noexcept { return juce::jlimit(0.0f, 1.0f, mix->load(std::memory_order_relaxed) * 0.01f); }
 float PluginState::getSidechainFilterHz() const noexcept { return sidechainFilterHz[choiceIndex(sidechainFilter, sidechainFilterCount)]; }
 

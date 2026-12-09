@@ -277,6 +277,31 @@ TEST_CASE("A session that does not name a parameter opens it at its default")
     CHECK(processor.getState().isAutoRelease());
 }
 
+TEST_CASE("Every 0.1 dB make-up and threshold position reads back exactly")
+{
+    // The range's snapping in single precision leaves errors like 1.5e-7 dB,
+    // and their size depends on the compiler. Read-back is exact to the step.
+    LindirGBusAudioProcessor processor;
+    auto* makeup = processor.getState().apvts.getParameter(ids::makeup);
+    auto* threshold = processor.getState().apvts.getParameter(ids::threshold);
+
+    for (int tenth = -100; tenth <= 200; ++tenth)
+    {
+        makeup->setValueNotifyingHost(makeup->convertTo0to1(static_cast<float>(tenth) / 10.0f));
+        REQUIRE(processor.getState().getMakeupDb() == static_cast<float>(tenth) / 10.0f);
+    }
+
+    for (int tenth = -400; tenth <= 0; ++tenth)
+    {
+        threshold->setValueNotifyingHost(threshold->convertTo0to1(static_cast<float>(tenth) / 10.0f));
+        REQUIRE(processor.getState().getThresholdDb() == static_cast<float>(tenth) / 10.0f);
+    }
+
+    // The default make-up after a round trip through the normalised value is unity.
+    makeup->setValueNotifyingHost(makeup->getDefaultValue());
+    CHECK(processor.getState().getMakeupDb() == 0.0f);
+}
+
 TEST_CASE("Fast automation of every parameter stays finite and bounded")
 {
     LindirGBusAudioProcessor processor;
