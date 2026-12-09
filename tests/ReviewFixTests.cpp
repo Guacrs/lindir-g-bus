@@ -8,6 +8,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <thread>
+
 using Catch::Approx;
 using lindirg::LindirGBusAudioProcessor;
 namespace ids = lindirg::ParameterIDs;
@@ -271,4 +273,72 @@ TEST_CASE("Threshold automation ramps instead of stepping")
 
     CHECK(reductions.back() - reductions[2399] > 15.0f);
     CHECK(worst < 0.1f); // 18 dB over 960 samples is under 0.02 dB a sample
+}
+
+TEST_CASE("Session loads saves and automation from another thread while audio runs", "[threads]")
+{
+    // What a host may do: the audio thread renders while the main thread
+    // loads and saves sessions and moves parameters. Run under ThreadSanitizer
+    // this reports any unsynchronised access between the two.
+    LindirGBusAudioProcessor processor;
+    testing::prepare(processor, 2, 48000.0, 128);
+
+    const auto sessionA = sessionWith({ { ids::threshold, -30.0f }, { ids::ratio, 2.0f }, { ids::makeup, 6.0f },
+                                        { ids::release, 4.0f }, { ids::autoFade, 1.0f }, { ids::fadeRate, 1.0f } });
+    const auto sessionB = sessionWith({ { ids::threshold, -5.0f }, { ids::ratio, 0.0f }, { ids::model, 1.0f },
+                                        { ids::mix, 40.0f }, { ids::bypass, 1.0f } });
+
+    std::atomic<bool> running { true };
+    std::atomic<int> rendered { 0 };
+    std::atomic<bool> finite { true };
+
+    std::thread audio([&]
+    {
+        juce::MidiBuffer midi;
+        juce::AudioBuffer<float> buffer(2, 128);
+        juce::Random random(3);
+
+        while (running.load())
+        {
+            for (int n = 0; n < 128; ++n)
+            {
+                buffer.setSample(0, n, random.nextFloat() * 2.0f - 1.0f);
+                buffer.setSample(1, n, random.nextFloat() * 2.0f - 1.0f);
+            }
+
+            processor.processBlock(buffer, midi);
+
+            for (int n = 0; n < 128; ++n)
+                if (! std::isfinite(buffer.getSample(0, n)) || ! std::isfinite(buffer.getSample(1, n)))
+                    finite.store(false);
+
+            rendered.fetch_add(1);
+        }
+    });
+
+    juce::Random random(11);
+    const char* parameterIds[] = { ids::threshold, ids::ratio, ids::attack, ids::release, ids::makeup, ids::mix,
+                                   ids::sidechainFilter, ids::model, ids::autoFade, ids::fadeRate, ids::bypass };
+
+    for (int round = 0; round < 300; ++round)
+    {
+        const auto& session = (round % 2 == 0) ? sessionA : sessionB;
+        processor.setStateInformation(session.getData(), static_cast<int>(session.getSize()));
+
+        for (const char* id : parameterIds)
+            processor.getState().apvts.getParameter(id)->setValueNotifyingHost(random.nextFloat());
+
+        juce::MemoryBlock saved;
+        processor.getStateInformation(saved);
+        REQUIRE(saved.getSize() > 0);
+    }
+
+    // Let the audio thread render at least a few hundred blocks in all.
+    while (rendered.load() < 400)
+        std::this_thread::yield();
+
+    running.store(false);
+    audio.join();
+    CHECK(finite.load());
+    CHECK(rendered.load() >= 400);
 }
