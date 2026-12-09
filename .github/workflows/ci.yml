@@ -1,0 +1,198 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+# A new push to the same branch or pull request cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build, test, and auval
+    # macos-latest is macOS 26. Its SDK marks CGWindowListCreateImage unavailable,
+    # and JUCE 7.0.14 juceaide still calls it. macos-14 is retired. The macOS 15
+    # image's Xcode 16.4 SDK still accepts the call (JUCE suppresses the
+    # deprecation warning). MACOSX_DEPLOYMENT_TARGET is exported so the nested
+    # juceaide build keeps a deployment target below that obsolescence.
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Tool versions
+        run: |
+          set -euo pipefail
+          sw_vers
+          if [[ ! -d "${DEVELOPER_DIR}" ]]; then
+            echo "Xcode 16.4 is required to build JUCE 7 against the macOS 15 SDK"
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
+          xcodebuild -version
+          xcrun --show-sdk-path
+          xcrun --show-sdk-version
+          cmake --version
+          brew list ninja >/dev/null 2>&1 || brew install ninja
+
+      - name: Configure build
+        run: |
+          set -euo pipefail
+          # Pull requests build the runner's own architecture. Pushes to main
+          # and version tags build the universal binary.
+          CMAKE_ARGS=(
+            -S . -B build -G Ninja
+            -DCMAKE_BUILD_TYPE=Release
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          )
+          if [[ "${GITHUB_EVENT_NAME}" != "pull_request" ]]; then
+            CMAKE_ARGS+=(-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64")
+          fi
+          cmake "${CMAKE_ARGS[@]}"
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure --timeout 120
+
+      - name: Sign, install, and auval
+        run: |
+          set -euo pipefail
+
+          set +o pipefail
+          COMPONENT=$(find build -type d -name 'Lindir G Bus.component' -print | head -n 1)
+          set -o pipefail
+          if [[ -z "${COMPONENT}" ]]; then
+            echo "Audio Unit bundle was not produced"
+            find build \( -type d -name 'LindirGBus_artefacts' -o -name '*.component' \) -print
+            exit 1
+          fi
+
+          BINARY="${COMPONENT}/Contents/MacOS/Lindir G Bus"
+          if [[ ! -f "${BINARY}" ]]; then
+            echo "Audio Unit executable was not found at ${BINARY}"
+            find "${COMPONENT}" -type f -print
+            exit 1
+          fi
+
+          echo "Bundle: ${COMPONENT}"
+          lipo -info "${BINARY}"
+          ARCHS=$(lipo -archs "${BINARY}")
+          if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
+            echo "${ARCHS}" | grep -Eq '(^| )arm64( |$)|(^| )x86_64( |$)'
+          else
+            echo "${ARCHS}" | grep -qw arm64
+            echo "${ARCHS}" | grep -qw x86_64
+          fi
+
+          echo "Info.plist AudioComponents:"
+          plutil -p "${COMPONENT}/Contents/Info.plist"
+
+          xattr -cr "${COMPONENT}" || true
+          codesign --force --deep --sign - "${COMPONENT}"
+          codesign --verify --verbose=2 "${COMPONENT}"
+
+          DEST="${HOME}/Library/Audio/Plug-Ins/Components"
+          mkdir -p "${DEST}"
+          rm -rf "${DEST}/Lindir G Bus.component"
+          ditto "${COMPONENT}" "${DEST}/Lindir G Bus.component"
+          killall -9 AudioComponentRegistrar || true
+
+          auval -v aufx Lngb Guac 2>&1 | tee "${RUNNER_TEMP}/auval.txt"
+          grep -q "AU VALIDATION SUCCEEDED" "${RUNNER_TEMP}/auval.txt"
+
+          mkdir -p dist
+          ditto -c -k --keepParent "${COMPONENT}" dist/LindirGBus-AU.zip
+          unzip -t dist/LindirGBus-AU.zip
+          find dist -maxdepth 2 -print
+
+      - name: Render editor screenshot
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+
+          set +o pipefail
+          SHOT=$(find build -type f -name LindirGBusScreenshot -not -path '*.dSYM/*' -print | head -n 1)
+          set -o pipefail
+
+          if [[ -z "${SHOT}" ]]; then
+            echo "LindirGBusScreenshot was not built"
+            find build -name 'LindirGBusScreenshot*' -print
+            exit 1
+          fi
+
+          codesign --force --sign - "${SHOT}"
+          mkdir -p dist
+          "${SHOT}" dist/LindirGBus-editor.png
+          test -s dist/LindirGBus-editor.png
+
+      - name: Upload Audio Unit
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: LindirGBus-AU
+          path: dist/LindirGBus-AU.zip
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload editor screenshot
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: LindirGBus-editor
+          path: dist/LindirGBus-editor.png
+          if-no-files-found: error
+          retention-days: 90
+
+  release:
+    name: GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download Audio Unit
+        uses: actions/download-artifact@v7
+        with:
+          name: LindirGBus-AU
+          path: dist
+
+      - name: Download editor screenshot
+        uses: actions/download-artifact@v7
+        with:
+          name: LindirGBus-editor
+          path: dist
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v3
+        with:
+          fail_on_unmatched_files: true
+          files: |
+            dist/LindirGBus-AU.zip
+            dist/LindirGBus-editor.png
+          body: |
+            Personal-use Lindir G Bus Audio Unit.
+
+            Audio Unit type `aufx`, plugin code `Lngb`, manufacturer code `Guac`.
+
+            `LindirGBus-AU.zip` is the plug-in. Unzip and copy `Lindir G Bus.component` into `~/Library/Audio/Plug-Ins/Components`, then rescan plug-ins in Logic Pro.
+
+            `LindirGBus-editor.png` is a headless render of the editor after a few seconds of a synthetic drum-bus signal at -24 dB threshold, 4:1, 30 ms attack, and auto release.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

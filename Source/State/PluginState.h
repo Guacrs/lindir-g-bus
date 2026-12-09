@@ -1,0 +1,54 @@
+// Copyright (c) 2026 Guacrs
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include "ParameterIDs.h"
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+namespace lindirg
+{
+
+// Parameters and the session tree. Reads are lock-free atomics, safe on the
+// audio thread.
+class PluginState
+{
+public:
+    explicit PluginState(juce::AudioProcessor& processor);
+
+    juce::AudioProcessorValueTreeState apvts;
+
+    float getThresholdDb() const noexcept;
+    int getRatioIndex() const noexcept;
+    float getRatio() const noexcept;
+    int getAttackIndex() const noexcept;
+    float getAttackMs() const noexcept;
+    int getReleaseIndex() const noexcept;
+    bool isAutoRelease() const noexcept;
+    float getReleaseSeconds() const noexcept;
+    float getMakeupDb() const noexcept;
+    float getMix() const noexcept; // 0..1
+    float getSidechainFilterHz() const noexcept; // 0 when off
+    SidechainSource getSidechainSource() const noexcept;
+    bool isBypassed() const noexcept;
+
+    juce::ValueTree copyState();
+    void replaceState(const juce::ValueTree& state);
+
+private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+    static int choiceIndex(const std::atomic<float>* value, int count) noexcept;
+
+    std::atomic<float>* threshold = nullptr;
+    std::atomic<float>* ratio = nullptr;
+    std::atomic<float>* attack = nullptr;
+    std::atomic<float>* release = nullptr;
+    std::atomic<float>* makeup = nullptr;
+    std::atomic<float>* mix = nullptr;
+    std::atomic<float>* sidechainFilter = nullptr;
+    std::atomic<float>* sidechainSource = nullptr;
+    std::atomic<float>* bypass = nullptr;
+};
+
+} // namespace lindirg

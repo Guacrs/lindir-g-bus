@@ -1,0 +1,150 @@
+// Copyright (c) 2026 Guacrs
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "PluginState.h"
+
+#include <cmath>
+
+namespace lindirg
+{
+namespace
+{
+juce::StringArray names(const char* const* list, int count)
+{
+    juce::StringArray result;
+
+    for (int index = 0; index < count; ++index)
+        result.add(list[index]);
+
+    return result;
+}
+} // namespace
+
+PluginState::PluginState(juce::AudioProcessor& processor)
+    : apvts(processor, nullptr, "LindirGBus", createParameterLayout())
+{
+    threshold = apvts.getRawParameterValue(ParameterIDs::threshold);
+    ratio = apvts.getRawParameterValue(ParameterIDs::ratio);
+    attack = apvts.getRawParameterValue(ParameterIDs::attack);
+    release = apvts.getRawParameterValue(ParameterIDs::release);
+    makeup = apvts.getRawParameterValue(ParameterIDs::makeup);
+    mix = apvts.getRawParameterValue(ParameterIDs::mix);
+    sidechainFilter = apvts.getRawParameterValue(ParameterIDs::sidechainFilter);
+    sidechainSource = apvts.getRawParameterValue(ParameterIDs::sidechainSource);
+    bypass = apvts.getRawParameterValue(ParameterIDs::bypass);
+
+    apvts.state.setProperty("schemaVersion", schemaVersion, nullptr);
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameterLayout()
+{
+    std::vector<std::unique_ptr<juce::RangedAudioParameter>> parameters;
+
+    parameters.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { ParameterIDs::threshold, 1 },
+        "Threshold",
+        juce::NormalisableRange<float> { thresholdMin, thresholdMax, 0.1f },
+        thresholdDefault,
+        juce::AudioParameterFloatAttributes().withLabel("dB")));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { ParameterIDs::ratio, 1 },
+        "Ratio",
+        names(ratioNames, ratioCount),
+        ratioDefaultIndex));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { ParameterIDs::attack, 1 },
+        "Attack",
+        names(attackNames, attackCount),
+        attackDefaultIndex));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { ParameterIDs::release, 1 },
+        "Release",
+        names(releaseNames, releaseCount),
+        releaseDefaultIndex));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { ParameterIDs::makeup, 1 },
+        "Make-Up",
+        juce::NormalisableRange<float> { makeupMin, makeupMax, 0.1f },
+        0.0f,
+        juce::AudioParameterFloatAttributes().withLabel("dB")));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { ParameterIDs::mix, 1 },
+        "Mix",
+        juce::NormalisableRange<float> { 0.0f, 100.0f, 1.0f },
+        100.0f,
+        juce::AudioParameterFloatAttributes().withLabel("%")));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { ParameterIDs::sidechainFilter, 1 },
+        "Sidechain HPF",
+        names(sidechainFilterNames, sidechainFilterCount),
+        0));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { ParameterIDs::sidechainSource, 1 },
+        "Sidechain Source",
+        juce::StringArray { "Internal", "External" },
+        static_cast<int>(SidechainSource::internal)));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID { ParameterIDs::bypass, 1 },
+        "Bypass",
+        false));
+
+    return { parameters.begin(), parameters.end() };
+}
+
+int PluginState::choiceIndex(const std::atomic<float>* value, int count) noexcept
+{
+    const int index = static_cast<int>(std::lround(value->load(std::memory_order_relaxed)));
+    return juce::jlimit(0, count - 1, index);
+}
+
+float PluginState::getThresholdDb() const noexcept { return threshold->load(std::memory_order_relaxed); }
+int PluginState::getRatioIndex() const noexcept { return choiceIndex(ratio, ratioCount); }
+float PluginState::getRatio() const noexcept { return ratioValues[getRatioIndex()]; }
+int PluginState::getAttackIndex() const noexcept { return choiceIndex(attack, attackCount); }
+float PluginState::getAttackMs() const noexcept { return attackMs[getAttackIndex()]; }
+int PluginState::getReleaseIndex() const noexcept { return choiceIndex(release, releaseCount); }
+bool PluginState::isAutoRelease() const noexcept { return getReleaseIndex() == releaseAutoIndex; }
+
+float PluginState::getReleaseSeconds() const noexcept
+{
+    const int index = getReleaseIndex();
+    return index == releaseAutoIndex ? 0.0f : releaseSeconds[index];
+}
+
+float PluginState::getMakeupDb() const noexcept { return makeup->load(std::memory_order_relaxed); }
+float PluginState::getMix() const noexcept { return juce::jlimit(0.0f, 1.0f, mix->load(std::memory_order_relaxed) * 0.01f); }
+float PluginState::getSidechainFilterHz() const noexcept { return sidechainFilterHz[choiceIndex(sidechainFilter, sidechainFilterCount)]; }
+
+SidechainSource PluginState::getSidechainSource() const noexcept
+{
+    return static_cast<SidechainSource>(choiceIndex(sidechainSource, 2));
+}
+
+bool PluginState::isBypassed() const noexcept { return bypass->load(std::memory_order_relaxed) >= 0.5f; }
+
+juce::ValueTree PluginState::copyState()
+{
+    auto copy = apvts.copyState();
+    copy.setProperty("schemaVersion", schemaVersion, nullptr);
+    return copy;
+}
+
+void PluginState::replaceState(const juce::ValueTree& state)
+{
+    if (! state.hasType(apvts.state.getType()))
+        return;
+
+    // A parameter a session does not name keeps its default.
+    apvts.replaceState(state);
+    apvts.state.setProperty("schemaVersion", schemaVersion, nullptr);
+}
+
+} // namespace lindirg
