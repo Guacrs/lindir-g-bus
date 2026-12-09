@@ -58,6 +58,7 @@ public:
     static constexpr double autoR2 = 0.75;
 
     void prepare(double sampleRate) noexcept;
+    void prepareKeepingState(double sampleRate) noexcept; // new rate, same charge
     void reset() noexcept;
     void setTimes(float attackSeconds, float releaseSeconds, bool autoRelease) noexcept;
 

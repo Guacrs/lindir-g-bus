@@ -84,6 +84,15 @@ void TimingNetwork::prepare(double sampleRate) noexcept
     reset();
 }
 
+void TimingNetwork::prepareKeepingState(double sampleRate) noexcept
+{
+    const double keep1 = std::isfinite(v1) ? v1 : 0.0;
+    const double keep2 = std::isfinite(v2) ? v2 : 0.0;
+    prepare(sampleRate);
+    v1 = keep1;
+    v2 = keep2;
+}
+
 void TimingNetwork::reset() noexcept
 {
     v1 = 0.0;

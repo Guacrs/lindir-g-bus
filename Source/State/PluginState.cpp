@@ -170,18 +170,25 @@ void PluginState::replaceState(const juce::ValueTree& state)
         return;
 
     // A parameter a session does not name opens at its default, except the
-    // model: a session from before it existed opens on the v0.1 engine.
+    // model: a session from before it existed opens on the v0.1 engine. The
+    // value is written into the loaded tree before it is applied, so the host
+    // hears one load, not a parameter change in the middle of it.
+    auto loaded = state.createCopy();
     bool namesModel = false;
 
-    for (const auto& child : state)
+    for (const auto& child : loaded)
         if (child.hasType("PARAM") && child.getProperty("id").toString() == ParameterIDs::model)
             namesModel = true;
 
-    apvts.replaceState(state);
-
     if (! namesModel)
-        if (auto* parameter = apvts.getParameter(ParameterIDs::model))
-            parameter->setValueNotifyingHost(parameter->convertTo0to1(1.0f));
+    {
+        juce::ValueTree modelParam("PARAM");
+        modelParam.setProperty("id", ParameterIDs::model, nullptr);
+        modelParam.setProperty("value", 1.0, nullptr);
+        loaded.appendChild(modelParam, nullptr);
+    }
+
+    apvts.replaceState(loaded);
     apvts.state.setProperty("schemaVersion", schemaVersion, nullptr);
 }
 

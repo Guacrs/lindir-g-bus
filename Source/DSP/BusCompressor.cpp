@@ -97,6 +97,18 @@ void Ballistics::prepare(double sampleRate) noexcept
     reset();
 }
 
+void Ballistics::prepareKeepingState(double sampleRate) noexcept
+{
+    const float keepFast = fast;
+    const float keepSlow = slow;
+    rate = sampleRate > 0.0 ? sampleRate : 48000.0;
+    fastReleaseCoef = coefficient(rate, autoFastRelease);
+    slowAttackCoef = coefficient(rate, autoSlowAttack);
+    slowReleaseCoef = coefficient(rate, autoSlowRelease);
+    fast = std::isfinite(keepFast) ? keepFast : 0.0f;
+    slow = std::isfinite(keepSlow) ? keepSlow : 0.0f;
+}
+
 void Ballistics::reset() noexcept
 {
     fast = 0.0f;
@@ -170,16 +182,48 @@ float AutoFade::next() noexcept
 void BusCompressor::prepare(double sampleRate, int samplesPerBlock)
 {
     juce::ignoreUnused(samplesPerBlock);
-    rate = sampleRate > 0.0 ? sampleRate : 48000.0;
-    highPass.prepare(rate);
-    ballistics.prepare(rate);
-    timing.prepare(rate);
-    fade.prepare(rate);
+    const double newRate = sampleRate > 0.0 ? sampleRate : 48000.0;
+    const bool first = ! prepared;
+    const bool rateChanged = ! juce::exactlyEqual(newRate, rate);
+    rate = newRate;
+
+    // Keep the detector charge, the fade, and the ramps across a second
+    // prepare: reductions and the fade are in dB, which do not depend on the
+    // sample rate. Only the coefficients are recomputed.
+    if (first || rateChanged)
+        highPass.prepare(rate);
+
     vcaPoleCoef = static_cast<float>(1.0 - std::exp(-1.0 / (vcaControlPoleSeconds * rate)));
-    makeupLinear.reset(rate, rampSeconds);
-    mixAmount.reset(rate, rampSeconds);
-    setSettings(current, true);
-    reset();
+
+    if (first || rateChanged)
+    {
+        const float makeupNow = makeupLinear.getCurrentValue();
+        const float mixNow = mixAmount.getCurrentValue();
+        const float thresholdNow = thresholdRamp.getCurrentValue();
+        const float weightNow = consoleWeight.getCurrentValue();
+        makeupLinear.reset(rate, rampSeconds);
+        mixAmount.reset(rate, rampSeconds);
+        thresholdRamp.reset(rate, rampSeconds);
+        consoleWeight.reset(rate, engineFadeSeconds);
+
+        if (! first)
+        {
+            makeupLinear.setCurrentAndTargetValue(makeupNow);
+            mixAmount.setCurrentAndTargetValue(mixNow);
+            thresholdRamp.setCurrentAndTargetValue(thresholdNow);
+            consoleWeight.setCurrentAndTargetValue(weightNow);
+        }
+    }
+
+    ballistics.prepareKeepingState(rate);
+    timing.prepareKeepingState(rate);
+    fade.prepare(rate);
+    setSettings(current, first);
+
+    if (first)
+        reset();
+
+    prepared = true;
 }
 
 void BusCompressor::reset() noexcept
@@ -188,12 +232,15 @@ void BusCompressor::reset() noexcept
     ballistics.reset();
     timing.reset();
     audioReduction = 0.0f;
+    consoleReduction = 0.0f;
+    feedForwardReduction = 0.0f;
     lastBlockReduction.store(0.0f, std::memory_order_relaxed);
 }
 
 float BusCompressor::currentReductionDb() const noexcept
 {
-    return current.engine == Engine::console ? timing.reductionDb() : ballistics.currentDb();
+    const float weight = consoleWeight.getCurrentValue();
+    return weight * timing.reductionDb() + (1.0f - weight) * ballistics.currentDb();
 }
 
 void BusCompressor::setSettings(const CompressorSettings& settings, bool snap) noexcept
@@ -209,16 +256,21 @@ void BusCompressor::setSettings(const CompressorSettings& settings, bool snap) n
     fade.setFadedOut(current.autoFadeOut, snap);
 
     const float makeupTarget = toGain(current.makeupDb);
+    const float weightTarget = current.engine == Engine::console ? 1.0f : 0.0f;
 
     if (snap)
     {
         makeupLinear.setCurrentAndTargetValue(makeupTarget);
         mixAmount.setCurrentAndTargetValue(current.mix);
+        thresholdRamp.setCurrentAndTargetValue(current.thresholdDb);
+        consoleWeight.setCurrentAndTargetValue(weightTarget);
     }
     else
     {
         makeupLinear.setTargetValue(makeupTarget);
         mixAmount.setTargetValue(current.mix);
+        thresholdRamp.setTargetValue(current.thresholdDb);
+        consoleWeight.setTargetValue(weightTarget);
     }
 }
 
@@ -239,45 +291,64 @@ void BusCompressor::process(juce::AudioBuffer<float>& main, const juce::AudioBuf
     float* const* data = main.getArrayOfWritePointers();
     const float* const* keyData = key.getArrayOfReadPointers();
     float blockMax = 0.0f;
-    const bool console = current.engine == Engine::console;
 
     for (int sample = 0; sample < numSamples; ++sample)
     {
         // Detector reads the key before this sample is touched, so an
         // internal key is the true input even though the buffer is in place.
-        // Each channel is rectified and the larger one wins.
+        // Each channel is rectified and the larger one wins. A non-finite
+        // sample is read as silence so it cannot latch the detector.
         float peak = 0.0f;
 
         for (int channel = 0; channel < keyChannels; ++channel)
         {
-            const float filtered = highPass.process(channel, keyData[channel][sample]);
+            float in = keyData[channel][sample];
+
+            if (! std::isfinite(in))
+                in = 0.0f;
+
+            const float filtered = highPass.process(channel, in);
             peak = std::max(peak, std::abs(filtered));
         }
 
+        if (! std::isfinite(peak))
+        {
+            highPass.reset();
+            peak = 0.0f;
+        }
+
         const float level = toDb(peak);
-        float reduction;
+        const float threshold = thresholdRamp.getNextValue();
+        const float weight = consoleWeight.getNextValue();
 
-        if (console)
-        {
-            reduction = timing.process(level, current.thresholdDb, curve);
-            audioReduction += vcaPoleCoef * (reduction - audioReduction);
+        // Both detectors run all the time; the model switch crossfades them.
+        consoleReduction = timing.process(level, threshold, curve);
+        feedForwardReduction = ballistics.process(GainComputer::reductionDb(level, threshold, current.ratio));
 
-            if (audioReduction < 1.0e-6f && reduction <= 0.0f)
-                audioReduction = 0.0f;
-        }
-        else
+        if (! std::isfinite(consoleReduction) || ! std::isfinite(feedForwardReduction))
         {
-            const float target = GainComputer::reductionDb(level, current.thresholdDb, current.ratio);
-            reduction = ballistics.process(target);
-            audioReduction = reduction;
+            timing.reset();
+            ballistics.reset();
+            consoleReduction = 0.0f;
+            feedForwardReduction = 0.0f;
         }
 
+        // The console's audio VCAs see the reduction through their control
+        // pole; the v0.1 engine applied its reduction directly.
+        audioReduction += vcaPoleCoef * (consoleReduction - audioReduction);
+
+        if (audioReduction < 1.0e-6f && consoleReduction <= 0.0f)
+            audioReduction = 0.0f;
+
+        const float reduction = weight >= 1.0f   ? audioReduction
+                                : weight <= 0.0f ? feedForwardReduction
+                                                 : weight * audioReduction + (1.0f - weight) * feedForwardReduction;
         blockMax = std::max(blockMax, reduction);
 
         const float makeup = makeupLinear.getNextValue();
         const float mix = mixAmount.getNextValue();
         const float fadeGain = fade.next();
-        const float wetGain = toGain(-audioReduction) * makeup;
+        const float wetGain = toGain(-reduction) * makeup;
         const float gain = ((1.0f - mix) + mix * wetGain) * fadeGain;
 
         // Unity stays bit-exact: no multiply when nothing changes the level.
@@ -289,6 +360,14 @@ void BusCompressor::process(juce::AudioBuffer<float>& main, const juce::AudioBuf
     }
 
     lastBlockReduction.store(blockMax, std::memory_order_relaxed);
+
+    // Running maximum for the meter, lock-free.
+    float previous = peakSinceRead.load(std::memory_order_relaxed);
+
+    while (blockMax > previous && ! peakSinceRead.compare_exchange_weak(previous, blockMax, std::memory_order_relaxed))
+    {
+    }
+
     fadeDb.store(fade.currentDb(), std::memory_order_relaxed);
 }
 

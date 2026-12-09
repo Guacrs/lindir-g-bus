@@ -96,5 +96,5 @@ Static curve stepped in 0.25 dB with a square (steady peak level), width of the 
 
 | Engine | Share of real time |
 | --- | --- |
-| v0.1 | 0.17% |
-| v0.2 console | 0.17% |
+| v0.1 | 0.22% |
+| v0.2 console | 0.22% |

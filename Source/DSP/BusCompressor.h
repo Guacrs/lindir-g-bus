@@ -69,6 +69,7 @@ public:
     static constexpr float autoSlowRelease = 1.5f;
 
     void prepare(double sampleRate) noexcept;
+    void prepareKeepingState(double sampleRate) noexcept; // new rate, same reduction
     void reset() noexcept;
     void setTimes(float attackMs, float releaseSeconds, bool autoRelease) noexcept;
     float process(float targetDb) noexcept;
@@ -147,12 +148,23 @@ struct CompressorSettings
 // v0.1 engine: feed-forward, a 6 dB knee, one-pole ballistics. Sessions saved
 // by v0.1 open on it so they sound the same.
 //
+// Both detectors always run, so switching the model crossfades the applied
+// reduction in dB over 30 ms between two warmed-up detectors instead of
+// jumping. The threshold ramps over 20 ms, so automation and knob moves do
+// not step. A non-finite key sample is read as silence by the detector, so a
+// single Inf or NaN cannot latch the gain.
+//
 // Make-up applies to the compressed signal, Mix blends that against the
 // untouched input, and the auto-fade follows. No lookahead, no latency.
+//
+// prepare() keeps the detectors, the fade, and the ramps where they are when
+// called again (a host changing its buffer size), and only resets them the
+// first time. reset() clears the detectors.
 class BusCompressor
 {
 public:
     static constexpr double rampSeconds = 0.02;
+    static constexpr double engineFadeSeconds = 0.03;
     static constexpr double vcaControlPoleSeconds = 22.7e-6;
 
     void prepare(double sampleRate, int samplesPerBlock);
@@ -162,11 +174,15 @@ public:
     // sidechain may be nullptr, in which case the main input is the key.
     void process(juce::AudioBuffer<float>& main, const juce::AudioBuffer<float>* sidechain) noexcept;
 
-    // Largest gain reduction in the last block, in dB. Lock-free.
+    // Largest applied reduction in the last block, in dB. Lock-free.
     float blockReductionDb() const noexcept { return lastBlockReduction.load(std::memory_order_relaxed); }
+    // Largest applied reduction since the last call, in dB, then clears it.
+    // For a meter that reads less often than blocks arrive.
+    float takePeakReductionDb() noexcept { return peakSinceRead.exchange(0.0f, std::memory_order_relaxed); }
     float currentReductionDb() const noexcept;
     float fadeLevelDb() const noexcept { return fadeDb.load(std::memory_order_relaxed); }
     const TimingNetwork& network() const noexcept { return timing; }
+    bool isPrepared() const noexcept { return prepared; }
 
 private:
     CompressorSettings current;
@@ -176,11 +192,17 @@ private:
     TimingNetwork timing;
     AutoFade fade;
     double rate = 48000.0;
+    bool prepared = false;
     float vcaPoleCoef = 1.0f;
     float audioReduction = 0.0f;
+    float consoleReduction = 0.0f;
+    float feedForwardReduction = 0.0f;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> makeupLinear { 1.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> mixAmount { 1.0f };
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> thresholdRamp { -10.0f };
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> consoleWeight { 1.0f };
     std::atomic<float> lastBlockReduction { 0.0f };
+    std::atomic<float> peakSinceRead { 0.0f };
     std::atomic<float> fadeDb { 0.0f };
 };
 

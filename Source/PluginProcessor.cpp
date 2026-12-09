@@ -36,10 +36,17 @@ CompressorSettings LindirGBusAudioProcessor::settingsFromState() const noexcept
 
 void LindirGBusAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
-    compressor.setSettings(settingsFromState(), true);
+    // A second prepare (a buffer-size change) keeps the detectors, the fade,
+    // and the ramps where they are; see BusCompressor::prepare.
+    const bool first = ! compressor.isPrepared();
+    compressor.setSettings(settingsFromState(), first);
     compressor.prepare(sampleRate, samplesPerBlock);
-    inputMeter.reset();
-    outputMeter.reset();
+
+    const bool bypassed = state.isBypassed();
+    inAmount.reset(sampleRate, bypassFadeSeconds);
+    inAmount.setCurrentAndTargetValue(bypassed ? 0.0f : 1.0f);
+    wasBypassed = bypassed;
+    dry.setSize(2, std::max(1, samplesPerBlock), false, false, true);
     setLatencySamples(0);
 }
 
@@ -93,14 +100,23 @@ void LindirGBusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     for (int channel = main.getNumChannels(); channel < output.getNumChannels(); ++channel)
         output.clear(channel, 0, numSamples);
 
-    inputMeter.process(main);
+    // Settings change only here, on the audio thread. A session just loaded
+    // jumps straight to its values; anything else ramps.
+    compressor.setSettings(settingsFromState(), snapPending.exchange(false));
 
-    // Bypass leaves the buffer as it came in. With no latency there is
-    // nothing to line up.
-    if (state.isBypassed())
+    const bool bypassed = state.isBypassed();
+
+    if (bypassed != wasBypassed)
+    {
+        inAmount.setTargetValue(bypassed ? 0.0f : 1.0f);
+        wasBypassed = bypassed;
+    }
+
+    // Fully bypassed and settled: the buffer leaves exactly as it came in.
+    // The detectors restart from rest when the compressor comes back in.
+    if (! inAmount.isSmoothing() && inAmount.getTargetValue() <= 0.0f)
     {
         compressor.reset();
-        outputMeter.process(main);
         return;
     }
 
@@ -109,9 +125,36 @@ void LindirGBusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     if (state.getSidechainSource() == SidechainSource::external && isSidechainConnected())
         sidechain = getBusBuffer(buffer, true, 1);
 
-    compressor.setSettings(settingsFromState());
-    compressor.process(main, sidechain.getNumChannels() > 0 ? &sidechain : nullptr);
-    outputMeter.process(main);
+    const auto* key = sidechain.getNumChannels() > 0 ? &sidechain : nullptr;
+
+    if (! inAmount.isSmoothing())
+    {
+        compressor.process(main, key);
+        return;
+    }
+
+    // Switching IN or bypass: crossfade the compressed and dry signals over
+    // 10 ms so the switch does not click.
+    const int channels = main.getNumChannels();
+
+    if (dry.getNumChannels() < channels || dry.getNumSamples() < numSamples)
+        dry.setSize(std::max(channels, dry.getNumChannels()), numSamples, false, false, true);
+
+    for (int channel = 0; channel < channels; ++channel)
+        dry.copyFrom(channel, 0, main, channel, 0, numSamples);
+
+    compressor.process(main, key);
+
+    for (int sample = 0; sample < numSamples; ++sample)
+    {
+        const float in = inAmount.getNextValue();
+
+        for (int channel = 0; channel < channels; ++channel)
+        {
+            const float wet = main.getSample(channel, sample);
+            main.setSample(channel, sample, dry.getSample(channel, sample) + in * (wet - dry.getSample(channel, sample)));
+        }
+    }
 }
 
 juce::AudioProcessorParameter* LindirGBusAudioProcessor::getBypassParameter() const
@@ -141,7 +184,9 @@ void LindirGBusAudioProcessor::setStateInformation(const void* data, int sizeInB
         return;
 
     state.replaceState(juce::ValueTree::fromXml(*xml));
-    compressor.setSettings(settingsFromState(), true);
+
+    // The audio thread may be running; it applies the loaded settings itself.
+    snapPending.store(true);
 }
 
 } // namespace lindirg

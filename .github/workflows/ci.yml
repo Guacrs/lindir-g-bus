@@ -1,10 +1,11 @@
 name: CI
 
-# Manual only for now: no Actions minutes are spent on push, tag, or pull
-# request. Run it from the Actions tab when you want a build. To go back to
-# automatic builds, restore the push / tags / pull_request triggers that
-# Lindir EQ uses.
+# Runs when a version tag (v0.2.1, ...) is pushed, which also publishes the
+# GitHub release with the built Audio Unit, or when started by hand from the
+# Actions tab. Ordinary pushes and pull requests spend no Actions minutes.
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
 
 # A new push to the same branch or pull request cancels the run it replaces.

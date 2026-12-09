@@ -170,7 +170,7 @@ void PluginEditor::refreshMeters(bool snap)
     const double now = juce::Time::getMillisecondCounterHiRes();
     const float elapsed = static_cast<float>((now - lastFrame) * 0.001);
     lastFrame = now;
-    needle.update(processor.getGainReductionDb(), juce::jlimit(0.0f, 0.25f, elapsed), snap);
+    needle.update(processor.takeGainReductionPeakDb(), juce::jlimit(0.0f, 0.25f, elapsed), snap);
     needle.repaint();
 }
 

@@ -80,12 +80,15 @@ TEST_CASE("Bypass leaves heavy settings bit-exact")
     compressHeavily(processor);
     testing::setParameter(processor, ids::bypass, 1.0f);
 
-    auto buffer = sine(2, 512, 0.9f);
-    juce::AudioBuffer<float> dry;
-    dry.makeCopyOf(buffer);
+    // The switch crossfades over 10 ms (one 512-sample block at 48 kHz covers it).
+    auto first = sine(2, 512, 0.9f);
+    process(processor, first);
 
     for (int index = 0; index < 8; ++index)
     {
+        auto buffer = sine(2, 512, 0.9f);
+        juce::AudioBuffer<float> dry;
+        dry.makeCopyOf(buffer);
         process(processor, buffer);
         CHECK(testing::maxAbsDiff(buffer, dry, 2) == 0.0f);
     }
@@ -132,7 +135,13 @@ TEST_CASE("Mix at 0% is the dry signal even under heavy compression")
     testing::prepare(processor, 2, 48000.0, 512);
     compressHeavily(processor);
     testing::setParameter(processor, ids::mix, 0.0f);
-    processor.prepareToPlay(48000.0, 512); // snap the ramps
+
+    // Let the 20 ms mix ramp finish.
+    for (int index = 0; index < 4; ++index)
+    {
+        auto warm = sine(2, 512, 0.9f);
+        process(processor, warm);
+    }
 
     for (int index = 0; index < 8; ++index)
     {

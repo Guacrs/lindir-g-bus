@@ -4,7 +4,6 @@
 #pragma once
 
 #include "DSP/BusCompressor.h"
-#include "DSP/LevelMeter.h"
 #include "State/PluginState.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -52,22 +51,27 @@ public:
 
     // Lock-free reads for the editor.
     float getGainReductionDb() const noexcept { return compressor.blockReductionDb(); }
+    // Largest reduction since the editor last asked, so the needle sees peaks
+    // in blocks between its frames.
+    float takeGainReductionPeakDb() noexcept { return compressor.takePeakReductionDb(); }
     float getFadeLevelDb() const noexcept { return compressor.fadeLevelDb(); }
-    LevelMeter::Reading getInputMeter() const noexcept { return inputMeter.read(); }
-    LevelMeter::Reading getOutputMeter() const noexcept { return outputMeter.read(); }
-    void resetPeakHolds() noexcept
-    {
-        inputMeter.requestPeakReset();
-        outputMeter.requestPeakReset();
-    }
 
 private:
     CompressorSettings settingsFromState() const noexcept;
 
+    static constexpr double bypassFadeSeconds = 0.01;
+
     PluginState state;
     BusCompressor compressor;
-    LevelMeter inputMeter;
-    LevelMeter outputMeter;
+
+    // Set by setStateInformation on the message thread; the audio thread
+    // applies the loaded settings at the start of its next block.
+    std::atomic<bool> snapPending { false };
+
+    // 1 while the compressor is in, 0 while bypassed, ramped over 10 ms.
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> inAmount { 1.0f };
+    juce::AudioBuffer<float> dry;
+    bool wasBypassed = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LindirGBusAudioProcessor)
 };
