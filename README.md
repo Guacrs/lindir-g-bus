@@ -47,7 +47,7 @@ The gain computer follows Giannoulis, Massberg, and Reiss, "Digital Dynamic Rang
 
 ## Build
 
-Same toolchain as Lindir EQ: a Mac with Xcode, CMake 3.22 or newer, and Ninja. The Audio Unit target is macOS-only. CI uses the `macos-15` runner and Xcode 16.4. A pull request builds one architecture and runs the unit tests and `auval`. A push to `main` or a version tag builds the universal binary and renders the editor screenshot. JUCE 7 still calls `CGWindowListCreateImage`, which the macOS 26 SDK marks unavailable, so a newer default Xcode has to be pointed at the 16.4 toolchain first:
+Same toolchain as Lindir EQ: a Mac with Xcode, CMake 3.22 or newer, and Ninja. The Audio Unit target is macOS-only. CI uses the `macos-15` runner and Xcode 16.4. For now the workflow runs only when started by hand from the Actions tab (`workflow_dispatch`), so pushes, tags, and pull requests spend no Actions minutes. A manual run builds the universal binary, runs the unit tests and `auval`, and renders the editor screenshot. JUCE 7 still calls `CGWindowListCreateImage`, which the macOS 26 SDK marks unavailable, so a newer default Xcode has to be pointed at the 16.4 toolchain first:
 
 ```bash
 export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
