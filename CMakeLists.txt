@@ -5,7 +5,7 @@ if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
 endif()
 
 project(LindirGBus
-    VERSION 0.1.0
+    VERSION 0.2.0
     DESCRIPTION "Lindir G Bus"
     LANGUAGES C CXX)
 
@@ -33,6 +33,7 @@ FetchContent_MakeAvailable(Catch2)
 
 add_library(LindirGBusCore STATIC
     Source/DSP/BusCompressor.cpp
+    Source/DSP/ConsoleDetector.cpp
     Source/State/PluginState.cpp
     Source/PluginProcessor.cpp
     Source/UI/PluginEditor.cpp
@@ -121,11 +122,29 @@ target_link_libraries(LindirGBusScreenshot
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 
+juce_add_console_app(LindirGBusMeasure
+    PRODUCT_NAME "LindirGBusMeasure"
+    COMPANY_NAME "Guacrs"
+    BUNDLE_ID com.guacrs.lindirgbus.measure
+    PLUGIN_MANUFACTURER_CODE Guac
+    PLUGIN_CODE Gmes
+    NEEDS_WEB_BROWSER FALSE
+    NEEDS_CURL FALSE)
+
+target_sources(LindirGBusMeasure PRIVATE tools/Measure.cpp)
+target_compile_definitions(LindirGBusMeasure PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=1)
+target_link_libraries(LindirGBusMeasure
+    PRIVATE
+        LindirGBusCore
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
 add_executable(LindirGBusTests
     tests/Main.cpp
     tests/CurveTests.cpp
     tests/BallisticsTests.cpp
     tests/SidechainTests.cpp
+    tests/ConsoleTests.cpp
     tests/PluginTests.cpp
     tests/UiTests.cpp)
 

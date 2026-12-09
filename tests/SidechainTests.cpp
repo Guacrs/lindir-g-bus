@@ -48,10 +48,11 @@ TEST_CASE("Stereo link applies the louder channel's reduction to both")
     testing::fillSquare(buffer, 1, 0.01f); // -40 dBFS, far below threshold on its own
     run(processor, buffer);
 
+    const float expected = -testing::consoleReduction(0.0f, -20.0f, 1);
     const float left = testing::toDb(std::abs(buffer.getSample(0, 47999)));
     const float right = testing::toDb(std::abs(buffer.getSample(1, 47999))) - testing::toDb(0.01f);
-    CHECK(left == Approx(-15.0f).margin(0.05));
-    CHECK(right == Approx(-15.0f).margin(0.05));
+    CHECK(left == Approx(expected).margin(0.05));
+    CHECK(right == Approx(expected).margin(0.05));
 }
 
 TEST_CASE("An external key ducks the track and the internal key ignores it")
@@ -76,9 +77,10 @@ TEST_CASE("An external key ducks the track and the internal key ignores it")
 
         if (external)
         {
-            CHECK(processor.getGainReductionDb() == Approx(15.0f).margin(0.05));
+            const float expected = testing::consoleReduction(0.0f, -20.0f, 1);
+            CHECK(processor.getGainReductionDb() == Approx(expected).margin(0.05));
             const float change = testing::toDb(std::abs(buffer.getSample(0, 47999)) / 0.0316f);
-            CHECK(change == Approx(-15.0f).margin(0.05));
+            CHECK(change == Approx(-expected).margin(0.05));
         }
         else
         {
@@ -100,7 +102,7 @@ TEST_CASE("External key with no sidechain bus falls back to the track")
     testing::fillSquare(buffer, 0, 1.0f);
     testing::fillSquare(buffer, 1, 1.0f);
     run(processor, buffer);
-    CHECK(processor.getGainReductionDb() == Approx(15.0f).margin(0.05));
+    CHECK(processor.getGainReductionDb() == Approx(testing::consoleReduction(0.0f, -20.0f, 1)).margin(0.05));
 }
 
 TEST_CASE("Sidechain high-pass keeps low end from driving the compressor")

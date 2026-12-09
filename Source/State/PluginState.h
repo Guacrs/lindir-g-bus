@@ -32,6 +32,9 @@ public:
     float getSidechainFilterHz() const noexcept; // 0 when off
     SidechainSource getSidechainSource() const noexcept;
     bool isBypassed() const noexcept;
+    int getModelIndex() const noexcept; // 0 console, 1 v0.1
+    bool isAutoFadeOut() const noexcept;
+    float getFadeRateSeconds() const noexcept;
 
     juce::ValueTree copyState();
     void replaceState(const juce::ValueTree& state);
@@ -49,6 +52,9 @@ private:
     std::atomic<float>* sidechainFilter = nullptr;
     std::atomic<float>* sidechainSource = nullptr;
     std::atomic<float>* bypass = nullptr;
+    std::atomic<float>* model = nullptr;
+    std::atomic<float>* autoFade = nullptr;
+    std::atomic<float>* fadeRate = nullptr;
 };
 
 } // namespace lindirg

@@ -24,7 +24,7 @@ int samplesToFall(Ballistics& ballistics, float belowDb, int limit)
 }
 } // namespace
 
-TEST_CASE("Every attack switch position is a one-pole time constant")
+TEST_CASE("v0.1 engine: every attack switch position is a one-pole time constant")
 {
     for (const double rate : { 44100.0, 48000.0, 96000.0 })
     {
@@ -48,7 +48,7 @@ TEST_CASE("Every attack switch position is a one-pole time constant")
     }
 }
 
-TEST_CASE("Every fixed release position is a one-pole time constant")
+TEST_CASE("v0.1 engine: every fixed release position is a one-pole time constant")
 {
     for (const float releaseSeconds : lindirg::releaseSeconds)
     {
@@ -71,7 +71,7 @@ TEST_CASE("Every fixed release position is a one-pole time constant")
     }
 }
 
-TEST_CASE("Reduction settles to exactly zero after release")
+TEST_CASE("v0.1 engine: reduction settles to exactly zero after release")
 {
     Ballistics ballistics;
     ballistics.prepare(48000.0);
@@ -86,7 +86,7 @@ TEST_CASE("Reduction settles to exactly zero after release")
     CHECK(ballistics.currentDb() == 0.0f);
 }
 
-TEST_CASE("Auto release lets go of a transient quickly and of sustained compression slowly")
+TEST_CASE("v0.1 engine: auto release lets go of a transient quickly and of sustained compression slowly")
 {
     constexpr double rate = 48000.0;
 
@@ -118,10 +118,11 @@ TEST_CASE("Auto release lets go of a transient quickly and of sustained compress
     CHECK(sustainedRecovery > 6 * burstRecovery);
 }
 
-TEST_CASE("A steady level over threshold is reduced by the static curve")
+TEST_CASE("v0.1 engine: a steady level over threshold is reduced by the static curve")
 {
     lindirg::BusCompressor compressor;
     lindirg::CompressorSettings settings;
+    settings.engine = lindirg::Engine::feedForward;
     settings.thresholdDb = -20.0f;
     settings.ratio = 4.0f;
     settings.attackMs = 3.0f;

@@ -32,6 +32,9 @@ PluginState::PluginState(juce::AudioProcessor& processor)
     sidechainFilter = apvts.getRawParameterValue(ParameterIDs::sidechainFilter);
     sidechainSource = apvts.getRawParameterValue(ParameterIDs::sidechainSource);
     bypass = apvts.getRawParameterValue(ParameterIDs::bypass);
+    model = apvts.getRawParameterValue(ParameterIDs::model);
+    autoFade = apvts.getRawParameterValue(ParameterIDs::autoFade);
+    fadeRate = apvts.getRawParameterValue(ParameterIDs::fadeRate);
 
     apvts.state.setProperty("schemaVersion", schemaVersion, nullptr);
 }
@@ -96,6 +99,27 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
         "Bypass",
         false));
 
+    // v0.2.0, appended.
+    parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { ParameterIDs::model, 2 },
+        "Model",
+        names(modelNames, modelCount),
+        0));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID { ParameterIDs::autoFade, 2 },
+        "Auto Fade",
+        false));
+
+    juce::NormalisableRange<float> rateRange { fadeRateMin, fadeRateMax, 0.1f };
+    rateRange.setSkewForCentre(10.0f);
+    parameters.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { ParameterIDs::fadeRate, 2 },
+        "Fade Rate",
+        rateRange,
+        fadeRateDefault,
+        juce::AudioParameterFloatAttributes().withLabel("s")));
+
     return { parameters.begin(), parameters.end() };
 }
 
@@ -129,6 +153,9 @@ SidechainSource PluginState::getSidechainSource() const noexcept
 }
 
 bool PluginState::isBypassed() const noexcept { return bypass->load(std::memory_order_relaxed) >= 0.5f; }
+int PluginState::getModelIndex() const noexcept { return choiceIndex(model, modelCount); }
+bool PluginState::isAutoFadeOut() const noexcept { return autoFade->load(std::memory_order_relaxed) >= 0.5f; }
+float PluginState::getFadeRateSeconds() const noexcept { return fadeRate->load(std::memory_order_relaxed); }
 
 juce::ValueTree PluginState::copyState()
 {
@@ -142,8 +169,19 @@ void PluginState::replaceState(const juce::ValueTree& state)
     if (! state.hasType(apvts.state.getType()))
         return;
 
-    // A parameter a session does not name keeps its default.
+    // A parameter a session does not name opens at its default, except the
+    // model: a session from before it existed opens on the v0.1 engine.
+    bool namesModel = false;
+
+    for (const auto& child : state)
+        if (child.hasType("PARAM") && child.getProperty("id").toString() == ParameterIDs::model)
+            namesModel = true;
+
     apvts.replaceState(state);
+
+    if (! namesModel)
+        if (auto* parameter = apvts.getParameter(ParameterIDs::model))
+            parameter->setValueNotifyingHost(parameter->convertTo0to1(1.0f));
     apvts.state.setProperty("schemaVersion", schemaVersion, nullptr);
 }
 

@@ -19,7 +19,9 @@ LindirGBusAudioProcessor::LindirGBusAudioProcessor()
 CompressorSettings LindirGBusAudioProcessor::settingsFromState() const noexcept
 {
     CompressorSettings settings;
+    settings.engine = state.getModelIndex() == 0 ? Engine::console : Engine::feedForward;
     settings.thresholdDb = state.getThresholdDb();
+    settings.ratioIndex = state.getRatioIndex();
     settings.ratio = state.getRatio();
     settings.attackMs = state.getAttackMs();
     settings.autoRelease = state.isAutoRelease();
@@ -27,6 +29,8 @@ CompressorSettings LindirGBusAudioProcessor::settingsFromState() const noexcept
     settings.makeupDb = state.getMakeupDb();
     settings.mix = state.getMix();
     settings.sidechainFilterHz = state.getSidechainFilterHz();
+    settings.autoFadeOut = state.isAutoFadeOut();
+    settings.fadeSeconds = state.getFadeRateSeconds();
     return settings;
 }
 

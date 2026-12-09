@@ -140,13 +140,44 @@ float Ballistics::currentDb() const noexcept
 }
 
 //==============================================================================
+void AutoFade::setFadedOut(bool out, bool snap) noexcept
+{
+    fadingOut = out;
+
+    if (snap)
+        levelDb = out ? floorDb - 1.0f : 0.0f;
+}
+
+float AutoFade::next() noexcept
+{
+    const float step = (-floorDb) / (rateSeconds * static_cast<float>(rate));
+
+    if (fadingOut)
+        levelDb = std::max(floorDb - 1.0f, levelDb - step);
+    else if (levelDb < 0.0f)
+        levelDb = std::min(0.0f, std::max(levelDb, floorDb) + step);
+
+    if (levelDb >= 0.0f)
+        return 1.0f;
+
+    if (levelDb <= floorDb)
+        return 0.0f;
+
+    return toGain(levelDb);
+}
+
+//==============================================================================
 void BusCompressor::prepare(double sampleRate, int samplesPerBlock)
 {
     juce::ignoreUnused(samplesPerBlock);
-    highPass.prepare(sampleRate);
-    ballistics.prepare(sampleRate);
-    makeupLinear.reset(sampleRate, rampSeconds);
-    mixAmount.reset(sampleRate, rampSeconds);
+    rate = sampleRate > 0.0 ? sampleRate : 48000.0;
+    highPass.prepare(rate);
+    ballistics.prepare(rate);
+    timing.prepare(rate);
+    fade.prepare(rate);
+    vcaPoleCoef = static_cast<float>(1.0 - std::exp(-1.0 / (vcaControlPoleSeconds * rate)));
+    makeupLinear.reset(rate, rampSeconds);
+    mixAmount.reset(rate, rampSeconds);
     setSettings(current, true);
     reset();
 }
@@ -155,7 +186,14 @@ void BusCompressor::reset() noexcept
 {
     highPass.reset();
     ballistics.reset();
+    timing.reset();
+    audioReduction = 0.0f;
     lastBlockReduction.store(0.0f, std::memory_order_relaxed);
+}
+
+float BusCompressor::currentReductionDb() const noexcept
+{
+    return current.engine == Engine::console ? timing.reductionDb() : ballistics.currentDb();
 }
 
 void BusCompressor::setSettings(const CompressorSettings& settings, bool snap) noexcept
@@ -163,8 +201,12 @@ void BusCompressor::setSettings(const CompressorSettings& settings, bool snap) n
     current = settings;
     current.ratio = std::max(1.0f, settings.ratio);
     current.mix = juce::jlimit(0.0f, 1.0f, settings.mix);
+    curve = ConsoleCurve::forRatioIndex(settings.ratioIndex);
     highPass.setCutoff(current.sidechainFilterHz);
     ballistics.setTimes(current.attackMs, current.releaseSeconds, current.autoRelease);
+    timing.setTimes(current.attackMs * 0.001f, current.releaseSeconds, current.autoRelease);
+    fade.setRateSeconds(current.fadeSeconds);
+    fade.setFadedOut(current.autoFadeOut, snap);
 
     const float makeupTarget = toGain(current.makeupDb);
 
@@ -197,15 +239,13 @@ void BusCompressor::process(juce::AudioBuffer<float>& main, const juce::AudioBuf
     float* const* data = main.getArrayOfWritePointers();
     const float* const* keyData = key.getArrayOfReadPointers();
     float blockMax = 0.0f;
-
-    const bool mixSettled = ! mixAmount.isSmoothing();
-    const bool fullyWet = mixSettled && mixAmount.getTargetValue() >= 1.0f;
-    const bool fullyDry = mixSettled && mixAmount.getTargetValue() <= 0.0f;
+    const bool console = current.engine == Engine::console;
 
     for (int sample = 0; sample < numSamples; ++sample)
     {
         // Detector reads the key before this sample is touched, so an
         // internal key is the true input even though the buffer is in place.
+        // Each channel is rectified and the larger one wins.
         float peak = 0.0f;
 
         for (int channel = 0; channel < keyChannels; ++channel)
@@ -214,34 +254,42 @@ void BusCompressor::process(juce::AudioBuffer<float>& main, const juce::AudioBuf
             peak = std::max(peak, std::abs(filtered));
         }
 
-        const float target = GainComputer::reductionDb(toDb(peak), current.thresholdDb, current.ratio);
-        const float reduction = ballistics.process(target);
+        const float level = toDb(peak);
+        float reduction;
+
+        if (console)
+        {
+            reduction = timing.process(level, current.thresholdDb, curve);
+            audioReduction += vcaPoleCoef * (reduction - audioReduction);
+
+            if (audioReduction < 1.0e-6f && reduction <= 0.0f)
+                audioReduction = 0.0f;
+        }
+        else
+        {
+            const float target = GainComputer::reductionDb(level, current.thresholdDb, current.ratio);
+            reduction = ballistics.process(target);
+            audioReduction = reduction;
+        }
+
         blockMax = std::max(blockMax, reduction);
 
         const float makeup = makeupLinear.getNextValue();
         const float mix = mixAmount.getNextValue();
+        const float fadeGain = fade.next();
+        const float wetGain = toGain(-audioReduction) * makeup;
+        const float gain = ((1.0f - mix) + mix * wetGain) * fadeGain;
 
-        if (fullyDry)
+        // Unity stays bit-exact: no multiply when nothing changes the level.
+        if (juce::exactlyEqual(gain, 1.0f))
             continue;
-
-        const float wetGain = toGain(-reduction) * makeup;
-
-        if (fullyWet)
-        {
-            if (! juce::exactlyEqual(wetGain, 1.0f))
-                for (int channel = 0; channel < channels; ++channel)
-                    data[channel][sample] *= wetGain;
-
-            continue;
-        }
-
-        const float gain = (1.0f - mix) + mix * wetGain;
 
         for (int channel = 0; channel < channels; ++channel)
             data[channel][sample] *= gain;
     }
 
     lastBlockReduction.store(blockMax, std::memory_order_relaxed);
+    fadeDb.store(fade.currentDb(), std::memory_order_relaxed);
 }
 
 } // namespace lindirg

@@ -193,6 +193,6 @@ jobs:
 
             `LindirGBus-AU.zip` is the plug-in. Unzip and copy `Lindir G Bus.component` into `~/Library/Audio/Plug-Ins/Components`, then rescan plug-ins in Logic Pro.
 
-            `LindirGBus-editor.png` is a headless render of the editor after a few seconds of a synthetic drum-bus signal at -24 dB threshold, 4:1, 30 ms attack, and auto release.
+            `LindirGBus-editor.png` is a headless render of the editor after a few seconds of a synthetic drum-bus signal. `docs/measurements.md` in the repository is the bench report against the measured hardware figures.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

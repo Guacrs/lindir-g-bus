@@ -166,8 +166,9 @@ TEST_CASE("Mix at 50% blends dry and compressed linearly")
         process(processor, buffer);
     }
 
-    // 15 dB of reduction, half wet: 0.5 + 0.5 * 10^(-15/20).
-    CHECK(std::abs(buffer.getSample(0, 479)) == Approx(0.5f + 0.5f * testing::fromDb(-15.0f)).epsilon(2.0e-3));
+    // Half wet: 0.5 + 0.5 * 10^(-GR/20).
+    const float reduction = testing::consoleReduction(0.0f, -20.0f, 1);
+    CHECK(std::abs(buffer.getSample(0, 479)) == Approx(0.5f + 0.5f * testing::fromDb(-reduction)).epsilon(2.0e-3));
 }
 
 TEST_CASE("Mono layout compresses its one channel")
@@ -185,7 +186,7 @@ TEST_CASE("Mono layout compresses its one channel")
         process(processor, buffer);
     }
 
-    CHECK(testing::toDb(std::abs(buffer.getSample(0, 479))) == Approx(-15.0f).margin(0.05));
+    CHECK(testing::toDb(std::abs(buffer.getSample(0, 479))) == Approx(-testing::consoleReduction(0.0f, -20.0f, 1)).margin(0.05));
 }
 
 TEST_CASE("Session state round-trips and records the schema version")
@@ -218,6 +219,34 @@ TEST_CASE("Session state round-trips and records the schema version")
     CHECK(state.getSidechainFilterHz() == 150.0f);
     CHECK(state.getSidechainSource() == lindirg::SidechainSource::external);
     CHECK(static_cast<int>(restored.getState().apvts.state.getProperty("schemaVersion")) == lindirg::schemaVersion);
+    CHECK(state.getModelIndex() == 0);
+}
+
+TEST_CASE("A new instance runs the console engine and a v0.1 session opens on v0.1")
+{
+    LindirGBusAudioProcessor fresh;
+    CHECK(fresh.getState().getModelIndex() == 0);
+
+    // A v0.1 session names every v0.1 parameter and nothing newer.
+    juce::XmlElement xml("LindirGBus");
+    xml.setAttribute("schemaVersion", 1);
+
+    for (const char* id : { ids::threshold, ids::ratio, ids::attack, ids::release, ids::makeup, ids::mix,
+                            ids::sidechainFilter, ids::sidechainSource, ids::bypass })
+    {
+        auto* parameter = xml.createNewChildElement("PARAM");
+        parameter->setAttribute("id", id);
+        parameter->setAttribute("value", fresh.getState().apvts.getParameter(id)->convertFrom0to1(
+                                             fresh.getState().apvts.getParameter(id)->getDefaultValue()));
+    }
+
+    juce::MemoryBlock data;
+    juce::AudioProcessor::copyXmlToBinary(xml, data);
+    LindirGBusAudioProcessor old;
+    old.setStateInformation(data.getData(), static_cast<int>(data.getSize()));
+    CHECK(old.getState().getModelIndex() == 1);
+    CHECK_FALSE(old.getState().isAutoFadeOut());
+    CHECK(old.getState().getFadeRateSeconds() == Approx(lindirg::fadeRateDefault));
 }
 
 TEST_CASE("A session that does not name a parameter opens it at its default")
@@ -248,7 +277,8 @@ TEST_CASE("Fast automation of every parameter stays finite and bounded")
     std::normal_distribution<float> noise(0.0f, 0.4f);
     juce::AudioBuffer<float> buffer(2, 64);
     const char* parameterIds[] = { ids::threshold, ids::ratio, ids::attack, ids::release, ids::makeup,
-                                   ids::mix, ids::sidechainFilter, ids::sidechainSource };
+                                   ids::mix, ids::sidechainFilter, ids::sidechainSource, ids::model,
+                                   ids::fadeRate };
 
     for (int index = 0; index < 4000; ++index)
     {

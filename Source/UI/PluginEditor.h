@@ -12,29 +12,16 @@
 namespace lindirg
 {
 
-// Vertical peak bars for one meter reading, with a held peak.
-class PeakBars : public juce::Component
-{
-public:
-    explicit PeakBars(juce::String caption) : title(std::move(caption)) {}
-    void setReading(const LevelMeter::Reading& value) { reading = value; repaint(); }
-    void paint(juce::Graphics&) override;
-    std::function<void()> onClick;
-    void mouseDown(const juce::MouseEvent&) override { if (onClick) onClick(); }
-
-    // 0..1 bar height for a linear peak. -60 dBFS is the floor.
-    static float heightFor(float peak) noexcept;
-
-private:
-    juce::String title;
-    LevelMeter::Reading reading;
-};
-
+// A vertical console-module panel: the gain-reduction meter on top, then the
+// compressor section (threshold, make-up, attack, release, ratio, IN), the
+// key and mix section, and the auto-fade section. The panel is drawn in
+// vector graphics and scales with the window; the artwork and wordmark are
+// original.
 class PluginEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
-    static constexpr int baseWidth = 780;
-    static constexpr int baseHeight = 420;
+    static constexpr int baseWidth = 360;
+    static constexpr int baseHeight = 830;
     static constexpr int frameRate = 30;
 
     explicit PluginEditor(LindirGBusAudioProcessor&);
@@ -43,42 +30,58 @@ public:
     void paint(juce::Graphics&) override;
     void resized() override;
 
-    // Pull the latest meter readings. snap moves the needle straight to the
-    // reading; the screenshot tool uses that.
+    // Pull the latest meter reading. snap moves the needle straight to it; the
+    // screenshot tool uses that.
     void refreshMeters(bool snap = false);
 
     NeedleMeter& getNeedle() noexcept { return needle; }
     juce::Slider* findKnob(const juce::String& parameterId) noexcept;
+    juce::Button& getInButton() noexcept { return inButton; }
 
 private:
+    struct Legend
+    {
+        float position; // 0..1 along the knob's travel
+        juce::String text;
+    };
+
     struct Knob
     {
         juce::String parameterId;
         juce::String caption;
+        juce::Point<float> centre; // base units
+        std::vector<Legend> legends;
+        int dots = 11;
         std::unique_ptr<juce::Slider> slider;
-        std::unique_ptr<juce::Label> label;
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     };
 
     void timerCallback() override;
-    void addKnob(const char* parameterId, const juce::String& caption, const juce::String& tooltip,
+    void addKnob(const char* parameterId, const juce::String& caption, juce::Point<float> centre,
+                 const juce::String& tooltip, std::vector<Legend> legends = {}, int dots = 11,
                  const juce::String& suffix = {});
-    void updateKeyStatus();
+    std::vector<Legend> legendsAt(const char* parameterId, std::initializer_list<std::pair<float, const char*>> values) const;
+    void paintKnobScale(juce::Graphics&, const Knob&, float scale) const;
+    void paintSection(juce::Graphics&, juce::Rectangle<float> frame, const juce::String& title, float scale) const;
+    void buildTexture();
 
     LindirGBusAudioProcessor& processor;
     KnobLook look;
-    juce::TooltipWindow tooltips { this, 600 };
+    juce::TooltipWindow tooltips { this, 700 };
     std::vector<Knob> knobs;
     NeedleMeter needle;
-    PeakBars inputBars { "IN" };
-    PeakBars outputBars { "OUT" };
-    juce::TextButton externalKey { "EXT KEY" };
-    juce::TextButton bypass { "BYPASS" };
-    juce::Label keyStatus;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAttachment;
+    juce::TextButton inButton { "IN" };
+    juce::TextButton externalKey { "EXT\nKEY" };
+    juce::TextButton autoFade { "AUTO\nFADE" };
+    juce::TextButton legacy { "V0.1" };
+    std::unique_ptr<juce::ParameterAttachment> inAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> keyAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> fadeAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> legacyAttachment;
+    juce::Image texture;
     double lastFrame = 0.0;
     bool sizeReady = false;
+    bool keyMissing = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginEditor)
 };

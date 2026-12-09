@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "ConsoleDetector.h"
+
 #include <juce_audio_basics/juce_audio_basics.h>
 
 #include <atomic>
@@ -10,10 +12,10 @@
 namespace lindirg
 {
 
-// Static gain computer: gain reduction in dB (>= 0) for a detector level in
-// dB. A quadratic soft knee centred on the threshold, after Giannoulis,
+// v0.1 static gain computer: gain reduction in dB (>= 0) for a detector level
+// in dB, a quadratic soft knee centred on the threshold, after Giannoulis,
 // Massberg, and Reiss, "Digital Dynamic Range Compressor Design - A Tutorial
-// and Analysis", JAES 60(6), 2012.
+// and Analysis", JAES 60(6), 2012. Kept for the v0.1 engine.
 struct GainComputer
 {
     static constexpr float kneeDb = 6.0f;
@@ -58,14 +60,7 @@ private:
     float s1[maxChannels] {}, s2[maxChannels] {};
 };
 
-// Gain-reduction ballistics in the log domain ("smooth decoupled" in the
-// paper above). Attack and release are one-pole time constants: a step in the
-// target reaches 63% of its size after one time constant.
-//
-// Auto release is program dependent. A fast follower releases with a 0.1 s
-// time constant. A slow follower charges from the fast one over 0.6 s and
-// releases over 1.5 s. The applied reduction is the larger of the two, so a
-// short transient lets go quickly and sustained compression lets go slowly.
+// v0.1 gain-reduction ballistics in the log domain. Kept for the v0.1 engine.
 class Ballistics
 {
 public:
@@ -93,9 +88,41 @@ private:
     float slow = 0.0f;
 };
 
+// The console's timed fade: the gain moves linearly in dB, so the amplitude
+// follows an exponential curve, from 0 dB to -80 dB over the rate, and then
+// the last step to silence. Releasing the switch fades back up at the same rate.
+class AutoFade
+{
+public:
+    static constexpr float floorDb = -80.0f;
+
+    void prepare(double sampleRate) noexcept { rate = sampleRate > 0.0 ? sampleRate : 48000.0; }
+    void setFadedOut(bool out, bool snap) noexcept;
+    void setRateSeconds(float seconds) noexcept { rateSeconds = std::max(0.05f, seconds); }
+
+    // Gain for the next sample. Exactly 1 while idle at full level.
+    float next() noexcept;
+    bool isIdleAtUnity() const noexcept { return ! fadingOut && levelDb >= 0.0f; }
+    float currentDb() const noexcept { return levelDb; }
+
+private:
+    double rate = 48000.0;
+    float rateSeconds = 10.0f;
+    bool fadingOut = false;
+    float levelDb = 0.0f; // floorDb or below means silent
+};
+
+enum class Engine
+{
+    console = 0,
+    feedForward
+};
+
 struct CompressorSettings
 {
+    Engine engine = Engine::console;
     float thresholdDb = -10.0f;
+    int ratioIndex = 1;
     float ratio = 4.0f;
     float attackMs = 10.0f;
     float releaseSeconds = 0.3f;
@@ -103,18 +130,30 @@ struct CompressorSettings
     float makeupDb = 0.0f;
     float mix = 1.0f; // 0..1, dry to compressed
     float sidechainFilterHz = 0.0f;
+    bool autoFadeOut = false;
+    float fadeSeconds = 10.0f;
 };
 
-// The whole bus compressor. Feed-forward and stereo linked: one detector
-// reads the louder of the sidechain channels, sample by sample, and one gain
-// is applied to every main channel. The detector feed is the main input or an
-// external key, through the optional high-pass. Make-up gain applies to the
-// compressed signal, and Mix blends that against the untouched input, so a
-// 0% mix is the dry signal. No lookahead and no reported latency.
+// The bus compressor. Stereo linked: the larger of the two key channels sets
+// one gain for both main channels, as the console's dominant sidechain does.
+//
+// Console engine (default): the detector hears the key after a sidechain VCA
+// that follows the reduction, so the loop is feedback, and its timing is the
+// console's RC network (see ConsoleDetector.h). The audio VCAs apply the
+// reduction through the 22.7 us control pole of the console's VCA control
+// network. Make-up gain is summed into the audio VCAs only, so it never
+// changes what the detector hears.
+//
+// v0.1 engine: feed-forward, a 6 dB knee, one-pole ballistics. Sessions saved
+// by v0.1 open on it so they sound the same.
+//
+// Make-up applies to the compressed signal, Mix blends that against the
+// untouched input, and the auto-fade follows. No lookahead, no latency.
 class BusCompressor
 {
 public:
     static constexpr double rampSeconds = 0.02;
+    static constexpr double vcaControlPoleSeconds = 22.7e-6;
 
     void prepare(double sampleRate, int samplesPerBlock);
     void reset() noexcept;
@@ -125,15 +164,24 @@ public:
 
     // Largest gain reduction in the last block, in dB. Lock-free.
     float blockReductionDb() const noexcept { return lastBlockReduction.load(std::memory_order_relaxed); }
-    float currentReductionDb() const noexcept { return ballistics.currentDb(); }
+    float currentReductionDb() const noexcept;
+    float fadeLevelDb() const noexcept { return fadeDb.load(std::memory_order_relaxed); }
+    const TimingNetwork& network() const noexcept { return timing; }
 
 private:
     CompressorSettings current;
+    ConsoleCurve curve;
     SidechainHighPass highPass;
     Ballistics ballistics;
+    TimingNetwork timing;
+    AutoFade fade;
+    double rate = 48000.0;
+    float vcaPoleCoef = 1.0f;
+    float audioReduction = 0.0f;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> makeupLinear { 1.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> mixAmount { 1.0f };
     std::atomic<float> lastBlockReduction { 0.0f };
+    std::atomic<float> fadeDb { 0.0f };
 };
 
 } // namespace lindirg

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "NeedleMeter.h"
-#include "UiPalette.h"
 
 #include <cmath>
 
@@ -10,18 +9,20 @@ namespace lindirg
 {
 namespace
 {
-constexpr float sweep = 0.95f; // radians either side of vertical
+constexpr float sweep = 0.78f; // radians either side of vertical
+const juce::Colour face { 0xff121212 };
+const juce::Colour ink { 0xffe9e6df };
 }
 
 float NeedleMeter::angleFor(float reductionDb) noexcept
 {
     const float clamped = juce::jlimit(0.0f, fullScaleDb, reductionDb);
-    return sweep - 2.0f * sweep * clamped / fullScaleDb;
+    return -sweep + 2.0f * sweep * clamped / fullScaleDb;
 }
 
 void NeedleMeter::update(float reductionDb, float elapsedSeconds, bool snap) noexcept
 {
-    const float target = std::isfinite(reductionDb) ? juce::jlimit(0.0f, fullScaleDb * 1.1f, reductionDb) : 0.0f;
+    const float target = std::isfinite(reductionDb) ? juce::jlimit(0.0f, fullScaleDb * 1.05f, reductionDb) : 0.0f;
 
     if (snap || elapsedSeconds <= 0.0f)
     {
@@ -40,31 +41,33 @@ void NeedleMeter::update(float reductionDb, float elapsedSeconds, bool snap) noe
 void NeedleMeter::paint(juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
-    const float corner = 10.0f;
+    const float unit = bounds.getWidth() / 100.0f;
 
-    // Face.
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff2c2620), bounds.getX(), bounds.getY(),
-                                           juce::Colour(0xff1b1814), bounds.getX(), bounds.getBottom(), false));
-    g.fillRoundedRectangle(bounds, corner);
-    g.setColour(palette::gridStrong);
-    g.drawRoundedRectangle(bounds.reduced(0.5f), corner, 1.0f);
+    // Bezel: a raised black frame around a recessed face.
+    g.setColour(juce::Colours::black.withAlpha(0.45f));
+    g.fillRoundedRectangle(bounds.translated(0.0f, 2.0f * unit), 2.5f * unit);
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff2a2a2a), bounds.getX(), bounds.getY(),
+                                           juce::Colour(0xff0b0b0b), bounds.getX(), bounds.getBottom(), false));
+    g.fillRoundedRectangle(bounds, 2.5f * unit);
 
-    const float width = bounds.getWidth();
-    const float height = bounds.getHeight();
-    const juce::Point<float> pivot { bounds.getCentreX(), bounds.getY() + height * 0.92f };
-    const float radius = std::min(width * 0.46f, height * 0.78f);
-    const float labelSize = std::max(10.0f, radius * 0.085f);
+    const auto window = bounds.reduced(5.0f * unit);
+    g.setColour(face);
+    g.fillRect(window);
+    g.setColour(juce::Colours::black);
+    g.drawRect(window, 1.0f);
 
-    // Scale arc, with the last quarter warmed to mark heavy reduction.
+    g.saveState();
+    g.reduceClipRegion(window.toNearestInt());
+
+    const juce::Point<float> pivot { window.getCentreX(), window.getBottom() + window.getHeight() * 0.30f };
+    const float radius = window.getHeight() * 0.92f;
+    const float labelSize = std::max(8.0f, window.getHeight() * 0.11f);
+
+    // Scale: a thin arc, a tick per dB, numbers every 4 dB.
     juce::Path arc;
     arc.addCentredArc(pivot.x, pivot.y, radius, radius, 0.0f, angleFor(0.0f), angleFor(fullScaleDb), true);
-    g.setColour(palette::muted);
-    g.strokePath(arc, juce::PathStrokeType(1.4f));
-
-    juce::Path hot;
-    hot.addCentredArc(pivot.x, pivot.y, radius, radius, 0.0f, angleFor(12.0f), angleFor(fullScaleDb), true);
-    g.setColour(palette::danger);
-    g.strokePath(hot, juce::PathStrokeType(3.0f));
+    g.setColour(ink);
+    g.strokePath(arc, juce::PathStrokeType(std::max(1.0f, 0.35f * unit)));
 
     g.setFont(juce::Font(labelSize));
 
@@ -72,63 +75,50 @@ void NeedleMeter::paint(juce::Graphics& g)
     {
         const float angle = angleFor(static_cast<float>(db));
         const bool major = db % 4 == 0;
-        const float inner = radius - (major ? radius * 0.09f : radius * 0.05f);
-        const auto a = pivot.getPointOnCircumference(inner, angle);
-        const auto b = pivot.getPointOnCircumference(radius, angle);
-        g.setColour(db >= 12 ? palette::danger : palette::ivory.withAlpha(major ? 0.9f : 0.5f));
-        g.drawLine({ a, b }, major ? 1.6f : 1.0f);
+        const float inner = radius - (major ? 0.10f : 0.055f) * radius;
+        g.setColour(ink.withAlpha(major ? 1.0f : 0.75f));
+        g.drawLine({ pivot.getPointOnCircumference(inner, angle), pivot.getPointOnCircumference(radius, angle) },
+                   major ? std::max(1.2f, 0.4f * unit) : std::max(0.8f, 0.25f * unit));
 
         if (major)
         {
-            const auto label = pivot.getPointOnCircumference(radius + labelSize * 1.1f, angle);
-            g.setColour(palette::ivory.withAlpha(0.85f));
-            g.drawText(juce::String(db), juce::Rectangle<float>(labelSize * 3.0f, labelSize * 1.4f).withCentre(label),
+            const auto at = pivot.getPointOnCircumference(radius + 0.09f * radius, angle);
+            g.drawText(juce::String(db), juce::Rectangle<float>(labelSize * 2.4f, labelSize * 1.3f).withCentre(at),
                        juce::Justification::centred, false);
         }
     }
 
-    g.setColour(palette::muted);
-    g.setFont(juce::Font(labelSize * 0.9f, juce::Font::bold));
-    g.drawText("GAIN REDUCTION  dB",
-               juce::Rectangle<float>(width * 0.45f, labelSize * 1.6f)
-                   .withX(bounds.getX() + 12.0f)
-                   .withBottomY(bounds.getBottom() - 6.0f),
-               juce::Justification::centredLeft, false);
+    g.setColour(ink);
+    g.setFont(juce::Font(labelSize * 0.9f));
+    g.drawText("dB", juce::Rectangle<float>(window.getWidth(), labelSize).withCentre({ pivot.x, window.getY() + window.getHeight() * 0.60f }),
+               juce::Justification::centred, false);
+    g.drawText("GAIN REDUCTION", juce::Rectangle<float>(window.getWidth(), labelSize).withCentre({ pivot.x, window.getY() + window.getHeight() * 0.74f }),
+               juce::Justification::centred, false);
 
-    // Peak-hold tick on the arc.
+    // Peak-hold tick just outside the arc.
     if (peakDb > 0.05f)
     {
         const float angle = angleFor(peakDb);
-        g.setColour(palette::solo);
-        g.drawLine({ pivot.getPointOnCircumference(radius - radius * 0.12f, angle),
-                     pivot.getPointOnCircumference(radius + 2.0f, angle) },
-                   2.0f);
+        g.setColour(juce::Colour(0xffe0a040));
+        g.drawLine({ pivot.getPointOnCircumference(radius + 1.0f * unit, angle),
+                     pivot.getPointOnCircumference(radius + 3.5f * unit, angle) },
+                   std::max(1.5f, 0.5f * unit));
     }
 
-    // Needle and its shadow.
+    // Needle with a soft shadow on the face.
     const float angle = angleFor(displayDb);
-    const auto tip = pivot.getPointOnCircumference(radius * 1.02f, angle);
-    const auto base = pivot.getPointOnCircumference(radius * 0.12f, angle);
-    g.setColour(juce::Colours::black.withAlpha(0.35f));
-    g.drawLine({ base.translated(2.0f, 3.0f), tip.translated(2.0f, 3.0f) }, 2.2f);
-    g.setColour(palette::copper);
-    g.drawLine({ base, tip }, 2.2f);
+    const auto tip = pivot.getPointOnCircumference(radius * 1.03f, angle);
+    const auto base = pivot.getPointOnCircumference(radius * 0.25f, angle);
+    g.setColour(juce::Colours::black.withAlpha(0.6f));
+    g.drawLine({ base.translated(1.2f * unit, 1.2f * unit), tip.translated(1.2f * unit, 1.2f * unit) }, std::max(1.4f, 0.45f * unit));
+    g.setColour(ink);
+    g.drawLine({ base, tip }, std::max(1.4f, 0.45f * unit));
 
-    // Pivot cap, clipped by the face edge.
-    const float cap = radius * 0.13f;
-    g.setColour(palette::card.brighter(0.15f));
-    g.fillEllipse(juce::Rectangle<float>(cap * 2.0f, cap * 2.0f).withCentre(pivot));
-    g.setColour(palette::gridStrong);
-    g.drawEllipse(juce::Rectangle<float>(cap * 2.0f, cap * 2.0f).withCentre(pivot), 1.0f);
-
-    // Numeric readout of the held peak.
-    g.setColour(palette::ivory);
-    g.setFont(juce::Font(labelSize * 1.15f, juce::Font::bold));
-    g.drawText(juce::String(peakDb, 1) + " dB peak",
-               juce::Rectangle<float>(width * 0.3f, labelSize * 1.6f)
-                   .withRightX(bounds.getRight() - 10.0f)
-                   .withBottomY(bounds.getBottom() - 6.0f),
-               juce::Justification::centredRight, false);
+    // Glass: a faint highlight across the top of the face.
+    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.07f), window.getX(), window.getY(),
+                                           juce::Colours::transparentWhite, window.getX(), window.getCentreY(), false));
+    g.fillRect(window.withHeight(window.getHeight() * 0.5f));
+    g.restoreState();
 }
 
 } // namespace lindirg

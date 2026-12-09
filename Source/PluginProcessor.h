@@ -52,6 +52,7 @@ public:
 
     // Lock-free reads for the editor.
     float getGainReductionDb() const noexcept { return compressor.blockReductionDb(); }
+    float getFadeLevelDb() const noexcept { return compressor.fadeLevelDb(); }
     LevelMeter::Reading getInputMeter() const noexcept { return inputMeter.read(); }
     LevelMeter::Reading getOutputMeter() const noexcept { return outputMeter.read(); }
     void resetPeakHolds() noexcept

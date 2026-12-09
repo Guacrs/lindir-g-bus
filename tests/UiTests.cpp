@@ -11,9 +11,9 @@ using Catch::Approx;
 using lindirg::NeedleMeter;
 namespace ids = lindirg::ParameterIDs;
 
-TEST_CASE("Needle rests right at 0 dB and swings left to full scale")
+TEST_CASE("Needle rests left at 0 dB and swings right to full scale")
 {
-    CHECK(NeedleMeter::angleFor(0.0f) > 0.0f);
+    CHECK(NeedleMeter::angleFor(0.0f) < 0.0f);
     CHECK(NeedleMeter::angleFor(NeedleMeter::fullScaleDb) == Approx(-NeedleMeter::angleFor(0.0f)));
     CHECK(NeedleMeter::angleFor(NeedleMeter::fullScaleDb * 0.5f) == Approx(0.0f).margin(1.0e-6));
     CHECK(NeedleMeter::angleFor(40.0f) == NeedleMeter::angleFor(NeedleMeter::fullScaleDb));
@@ -41,14 +41,6 @@ TEST_CASE("Needle rises over its rise time and holds a peak")
     CHECK(std::isfinite(needle.needleDb()));
 }
 
-TEST_CASE("Peak bars map -60 dBFS to 0 and 0 dBFS to full")
-{
-    CHECK(lindirg::PeakBars::heightFor(0.0f) == 0.0f);
-    CHECK(lindirg::PeakBars::heightFor(0.001f) == Approx(0.0f).margin(1.0e-5));
-    CHECK(lindirg::PeakBars::heightFor(1.0f) == Approx(1.0f));
-    CHECK(lindirg::PeakBars::heightFor(4.0f) == 1.0f);
-}
-
 TEST_CASE("Editor builds every control, and switches step like the console")
 {
     lindirg::LindirGBusAudioProcessor processor;
@@ -65,7 +57,7 @@ TEST_CASE("Editor builds every control, and switches step like the console")
         int steps;
     } expected[] = {
         { ids::threshold, 0 }, { ids::ratio, 3 },  { ids::attack, 6 },          { ids::release, 5 },
-        { ids::makeup, 0 },    { ids::mix, 0 },    { ids::sidechainFilter, 5 },
+        { ids::makeup, 0 },    { ids::mix, 0 },    { ids::sidechainFilter, 5 }, { ids::fadeRate, 0 },
     };
 
     for (const auto& control : expected)
@@ -94,16 +86,36 @@ TEST_CASE("Editor resizes at a fixed aspect and keeps its width in the session")
     lindirg::LindirGBusAudioProcessor processor;
     {
         std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
-        editor->setSize(1170, 630);
-        CHECK(static_cast<int>(processor.getState().apvts.state.getProperty("editorWidth")) == 1170);
+        editor->setSize(540, 1245);
+        CHECK(static_cast<int>(processor.getState().apvts.state.getProperty("editorWidth")) == 540);
     }
 
     std::unique_ptr<juce::AudioProcessorEditor> reopened(processor.createEditor());
-    CHECK(reopened->getWidth() == 1170);
-    CHECK(reopened->getHeight() == 630);
+    CHECK(reopened->getWidth() == 540);
+    CHECK(reopened->getHeight() == 1245);
 
     // A paint at an odd size must not throw or assert.
-    reopened->setSize(600, 323);
+    reopened->setSize(281, 648);
     auto image = reopened->createComponentSnapshot(reopened->getLocalBounds());
     CHECK(image.isValid());
+}
+
+TEST_CASE("IN lights while the compressor is in and drives bypass")
+{
+    lindirg::LindirGBusAudioProcessor processor;
+    std::unique_ptr<juce::AudioProcessorEditor> base(processor.createEditor());
+    auto* editor = dynamic_cast<lindirg::PluginEditor*>(base.get());
+    REQUIRE(editor != nullptr);
+    auto& in = editor->getInButton();
+    CHECK(in.getToggleState());
+    CHECK_FALSE(processor.getState().isBypassed());
+
+    // What a click does: the button toggles, then its handler runs.
+    in.setToggleState(false, juce::dontSendNotification);
+    in.onClick();
+    CHECK_FALSE(in.getToggleState());
+    CHECK(processor.getState().isBypassed());
+
+    testing::setParameter(processor, ids::bypass, 0.0f);
+    CHECK(in.getToggleState());
 }

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Guacrs
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Headless editor render for CI: drives a synthetic drum-bus-like signal
+// Headless editor render: drives a synthetic drum-bus-like signal
 // through the processor so the needle sits on a real reading, then writes the
 // editor to a PNG.
 
@@ -36,7 +36,7 @@ int main(int argc, char* argv[])
         return fail("usage: LindirGBusScreenshot output.png");
 
     lindirg::LindirGBusAudioProcessor processor;
-    setParameter(processor, lindirg::ParameterIDs::threshold, -24.0f);
+    setParameter(processor, lindirg::ParameterIDs::threshold, -20.0f);
     setParameter(processor, lindirg::ParameterIDs::ratio, 1.0f);  // 4:1
     setParameter(processor, lindirg::ParameterIDs::attack, 5.0f); // 30 ms
     setParameter(processor, lindirg::ParameterIDs::makeup, 3.0f);

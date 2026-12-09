@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "KnobLook.h"
-#include "UiPalette.h"
 
 #include <cmath>
 
@@ -11,19 +10,13 @@ namespace lindirg
 
 KnobLook::KnobLook()
 {
-    setColour(juce::Slider::textBoxTextColourId, palette::ivory);
-    setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
-    setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
-    setColour(juce::Slider::textBoxHighlightColourId, palette::copper.withAlpha(0.4f));
-    setColour(juce::Label::textColourId, palette::ivory);
-    setColour(juce::TextEditor::textColourId, palette::ivory);
-    setColour(juce::TextEditor::backgroundColourId, palette::card);
-    setColour(juce::TextEditor::highlightColourId, palette::copper.withAlpha(0.4f));
-    setColour(juce::CaretComponent::caretColourId, palette::copper);
-    setColour(juce::TextButton::buttonColourId, palette::card);
-    setColour(juce::TextButton::buttonOnColourId, palette::copper);
-    setColour(juce::TextButton::textColourOffId, palette::muted);
-    setColour(juce::TextButton::textColourOnId, palette::canvas);
+    setColour(juce::BubbleComponent::backgroundColourId, juce::Colour(0xf0181818));
+    setColour(juce::BubbleComponent::outlineColourId, juce::Colour(0xff5a5a5a));
+    setColour(juce::TooltipWindow::backgroundColourId, juce::Colour(0xf0181818));
+    setColour(juce::TooltipWindow::textColourId, juce::Colour(0xffe9e6df));
+    setColour(juce::TooltipWindow::outlineColourId, juce::Colour(0xff5a5a5a));
+    setColour(juce::TextButton::textColourOffId, juce::Colour(0xff222222));
+    setColour(juce::TextButton::textColourOnId, juce::Colour(0xff222222));
 }
 
 int KnobLook::switchSteps(const juce::Slider& slider) noexcept
@@ -40,98 +33,111 @@ int KnobLook::switchSteps(const juce::Slider& slider) noexcept
 void KnobLook::drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height, float position,
                                 float startAngle, float endAngle, juce::Slider& slider)
 {
+    juce::ignoreUnused(slider);
     const auto bounds = juce::Rectangle<float>(static_cast<float>(x), static_cast<float>(y),
                                                static_cast<float>(width), static_cast<float>(height));
-    const float size = std::min(bounds.getWidth(), bounds.getHeight());
+    const float radius = std::min(bounds.getWidth(), bounds.getHeight()) * 0.5f - 1.0f;
     const auto centre = bounds.getCentre();
-    const float outer = size * 0.5f - 2.0f;
-    const float body = outer * 0.70f;
     const float angle = startAngle + position * (endAngle - startAngle);
-    const int steps = switchSteps(slider);
-    const bool enabled = slider.isEnabled();
+    const auto disc = [&centre](float r) { return juce::Rectangle<float>(r * 2.0f, r * 2.0f).withCentre(centre); };
 
-    // Scale: dots for a switch, a track and a value arc for a continuous knob.
-    if (steps > 0)
-    {
-        for (int step = 0; step < steps; ++step)
-        {
-            const float stepAngle = startAngle + (endAngle - startAngle) * static_cast<float>(step) / static_cast<float>(steps - 1);
-            const auto point = centre.getPointOnCircumference(outer - 3.0f, stepAngle);
-            const bool selected = std::abs(stepAngle - angle) < 1.0e-3f;
-            const float radius = selected ? 3.0f : 2.0f;
-            g.setColour(selected ? palette::copper : palette::gridStrong);
-            g.fillEllipse(point.x - radius, point.y - radius, radius * 2.0f, radius * 2.0f);
-        }
-    }
-    else
-    {
-        const float track = outer - 3.0f;
-        juce::Path arc;
-        arc.addCentredArc(centre.x, centre.y, track, track, 0.0f, startAngle, endAngle, true);
-        g.setColour(palette::grid);
-        g.strokePath(arc, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    // Drop shadow on the panel.
+    g.setColour(juce::Colours::black.withAlpha(0.45f));
+    g.fillEllipse(disc(radius).translated(radius * 0.06f, radius * 0.12f));
 
-        juce::Path value;
-        value.addCentredArc(centre.x, centre.y, track, track, 0.0f, startAngle, angle, true);
-        g.setColour(enabled ? palette::copper : palette::muted);
-        g.strokePath(value, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    }
-
-    // Body.
-    const auto knob = juce::Rectangle<float>(body * 2.0f, body * 2.0f).withCentre(centre);
+    // Knurled skirt.
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff8a8a8a), centre.x, centre.y - radius,
+                                           juce::Colour(0xff3c3c3c), centre.x, centre.y + radius, false));
+    g.fillEllipse(disc(radius));
     g.setColour(juce::Colours::black.withAlpha(0.35f));
-    g.fillEllipse(knob.translated(0.0f, 2.0f));
-    g.setGradientFill(juce::ColourGradient(palette::card.brighter(0.25f), knob.getX(), knob.getY(),
-                                           palette::card.darker(0.35f), knob.getX(), knob.getBottom(), false));
-    g.fillEllipse(knob);
-    g.setColour(palette::gridStrong);
-    g.drawEllipse(knob.reduced(0.5f), 1.0f);
 
-    // Pointer.
-    const auto tip = centre.getPointOnCircumference(body * 0.82f, angle);
-    const auto tail = centre.getPointOnCircumference(body * 0.30f, angle);
-    g.setColour(enabled ? palette::ivory : palette::muted);
-    g.drawLine({ tail, tip }, 2.4f);
+    for (int ridge = 0; ridge < 40; ++ridge)
+    {
+        const float a = juce::MathConstants<float>::twoPi * static_cast<float>(ridge) / 40.0f;
+        g.drawLine({ centre.getPointOnCircumference(radius * 0.80f, a), centre.getPointOnCircumference(radius, a) },
+                   std::max(0.6f, radius * 0.035f));
+    }
+
+    g.setColour(juce::Colours::black.withAlpha(0.6f));
+    g.drawEllipse(disc(radius), 1.0f);
+
+    // Cap.
+    const float cap = radius * 0.78f;
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xffb9b9b9), centre.x - cap * 0.4f, centre.y - cap * 0.5f,
+                                           juce::Colour(0xff6e6e6e), centre.x + cap * 0.5f, centre.y + cap * 0.8f, true));
+    g.fillEllipse(disc(cap));
+    g.setColour(juce::Colours::black.withAlpha(0.3f));
+    g.drawEllipse(disc(cap), 0.8f);
+
+    // Pointer line from near the centre to the edge of the skirt.
+    g.setColour(juce::Colour(0xff111111));
+    g.drawLine({ centre.getPointOnCircumference(radius * 0.08f, angle), centre.getPointOnCircumference(radius * 0.98f, angle) },
+               std::max(1.5f, radius * 0.11f));
 }
 
 void KnobLook::drawButtonBackground(juce::Graphics& g, juce::Button& button, const juce::Colour& background,
                                     bool highlighted, bool down)
 {
     juce::ignoreUnused(background);
-    const auto bounds = button.getLocalBounds().toFloat().reduced(0.5f);
-    const float corner = bounds.getHeight() * 0.5f;
-    const bool on = button.getToggleState();
-    auto fill = on ? button.findColour(juce::TextButton::buttonOnColourId) : palette::card;
+    const auto bounds = button.getLocalBounds().toFloat();
+    const float unit = bounds.getWidth() / 20.0f;
+    const auto lamp = juce::Colour::fromString(button.getProperties().getWithDefault(lampProperty, "ffffe9a8").toString());
+    const bool lit = button.getToggleState();
 
-    if (highlighted)
-        fill = fill.brighter(0.08f);
+    // Black bezel, then the square cap.
+    g.setColour(juce::Colours::black.withAlpha(0.5f));
+    g.fillRoundedRectangle(bounds.translated(0.0f, unit * 0.6f), unit);
+    g.setColour(juce::Colour(0xff141414));
+    g.fillRoundedRectangle(bounds, unit);
+
+    auto cap = bounds.reduced(unit * 2.2f);
 
     if (down)
-        fill = fill.darker(0.1f);
+        cap = cap.translated(0.0f, unit * 0.3f);
 
-    g.setColour(fill);
-    g.fillRoundedRectangle(bounds, corner);
-    g.setColour(on ? fill.brighter(0.2f) : palette::gridStrong);
-    g.drawRoundedRectangle(bounds, corner, 1.0f);
+    if (lit)
+    {
+        g.setGradientFill(juce::ColourGradient(juce::Colours::white, cap.getCentreX(), cap.getCentreY(),
+                                               lamp.darker(0.15f), cap.getX(), cap.getY(), true));
+        g.fillRoundedRectangle(cap, unit * 0.6f);
+        // Glow spilling onto the bezel.
+        g.setColour(lamp.withAlpha(0.25f));
+        g.drawRoundedRectangle(cap.expanded(unit * 0.8f), unit, unit * 0.9f);
+    }
+    else
+    {
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xffc9c9c6), cap.getX(), cap.getY(),
+                                               juce::Colour(0xff8c8c89), cap.getX(), cap.getBottom(), false));
+        g.fillRoundedRectangle(cap, unit * 0.6f);
+    }
+
+    if (highlighted && ! lit)
+    {
+        g.setColour(juce::Colours::white.withAlpha(0.08f));
+        g.fillRoundedRectangle(cap, unit * 0.6f);
+    }
+
+    g.setColour(juce::Colours::black.withAlpha(0.5f));
+    g.drawRoundedRectangle(cap, unit * 0.6f, 0.8f);
 }
 
 void KnobLook::drawButtonText(juce::Graphics& g, juce::TextButton& button, bool highlighted, bool down)
 {
     juce::ignoreUnused(highlighted, down);
-    const bool on = button.getToggleState();
-    g.setColour(on ? palette::canvas : palette::muted);
-    g.setFont(juce::Font(std::max(10.0f, button.getHeight() * 0.42f), juce::Font::bold));
-    g.drawFittedText(button.getButtonText(), button.getLocalBounds().reduced(6, 0), juce::Justification::centred, 1);
-}
+    const auto area = button.getLocalBounds().toFloat().reduced(button.getWidth() * 0.14f);
+    juce::StringArray lines;
+    lines.addTokens(button.getButtonText(), "\n", "");
+    const float size = std::max(7.0f, button.getWidth() * 0.13f);
+    g.setColour(juce::Colour(0xff222222));
+    g.setFont(juce::Font(size, juce::Font::bold));
+    const float total = size * 1.15f * static_cast<float>(lines.size());
+    float top = area.getCentreY() - total * 0.5f;
 
-juce::Label* KnobLook::createSliderTextBox(juce::Slider& slider)
-{
-    auto* label = LookAndFeel_V4::createSliderTextBox(slider);
-    label->setJustificationType(juce::Justification::centred);
-    label->setColour(juce::Label::outlineColourId, juce::Colours::transparentBlack);
-    label->setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
-    label->setColour(juce::Label::textColourId, palette::ivory);
-    return label;
+    for (const auto& line : lines)
+    {
+        g.drawText(line, juce::Rectangle<float>(area.getX(), top, area.getWidth(), size * 1.15f), juce::Justification::centred, false);
+        top += size * 1.15f;
+    }
 }
 
 } // namespace lindirg

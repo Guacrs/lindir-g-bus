@@ -32,6 +32,17 @@ inline void setParameter(lindirg::LindirGBusAudioProcessor& processor, const cha
     parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
 }
 
+// Steady reduction the console engine settles on for a steady peak level.
+inline float consoleReduction(float inputDb, float thresholdDb, int ratioIndex)
+{
+    return lindirg::ConsoleCurve::forRatioIndex(ratioIndex).reductionForInput(inputDb, thresholdDb);
+}
+
+inline void useV01(lindirg::LindirGBusAudioProcessor& processor)
+{
+    setParameter(processor, lindirg::ParameterIDs::model, 1.0f);
+}
+
 inline float toDb(float gain)
 {
     return 20.0f * std::log10(std::max(gain, 1.0e-9f));

@@ -1,6 +1,6 @@
 # Lindir G Bus
 
-Personal-use stereo bus compressor Audio Unit for Logic Pro, a sibling of [Lindir EQ](https://github.com/Guacrs/lindir-eq). It follows the controls and behaviour of the centre-section bus compressor on a 4000 G-series console: a stepped ratio of 2:1, 4:1, or 10:1, stepped attack and release with an Auto release position, one detector for both channels, and a moving-needle gain-reduction meter. On top of the console's controls it has a dry/wet mix, a high-pass on the detector, and an external sidechain key. The editor is resizable, with input and output peak meters either side of the needle. There is no lookahead and no reported latency.
+Personal-use stereo bus compressor Audio Unit for Logic Pro, a sibling of [Lindir EQ](https://github.com/Guacrs/lindir-eq). It models the centre-section bus compressor of a 4000 G-series console from its circuit and from published measurements of a real unit: a feedback detector, a ratio switch that also moves the threshold and the knee, the console's RC timing network including the stacked Auto release, make-up gain that the detector never hears, and a linear 0–20 dB gain-reduction meter. On top of the console's controls it has a dry/wet mix, a high-pass on the detector, and an external sidechain key, and the auto-fade from the console's fader system. The editor is a vertical console-style module. There is no lookahead and no reported latency.
 
 Manufacturer **Guacrs**. Product name **Lindir G Bus**.
 
@@ -16,34 +16,52 @@ Validate an installed copy with:
 auval -v aufx Lngb Guac
 ```
 
-![Editor](docs/editor.png)
+<img src="docs/editor.png" alt="Editor" width="360">
 
 ## Controls
 
 | Control | Range | Default |
 | --- | --- | --- |
-| Threshold | −40 dBFS to 0 dBFS, 0.1 dB steps | −10 dB |
-| Ratio | 2:1, 4:1, 10:1 | 4:1 |
+| Threshold | −40 dBFS to 0 dBFS, 0.1 dB steps. Sets the 10:1 knee; 4:1 and 2:1 sit lower | −10 dB |
+| Make-Up | −10 dB to +20 dB | 0 dB |
 | Attack | 0.1, 0.3, 1, 3, 10, 30 ms | 10 ms |
 | Release | 0.1, 0.3, 0.6, 1.2 s, Auto | Auto |
-| Make-Up | −10 dB to +20 dB | 0 dB |
-| Mix | 0% to 100% | 100% |
+| Ratio | 2:1, 4:1, 10:1 | 4:1 |
+| IN | compressor in or out (the host's bypass) | in |
 | SC HPF | Off, 60, 90, 150, 250 Hz | Off |
 | Ext Key | Internal or External | Internal |
-| Bypass | on or off | off |
+| Mix | 0% to 100% | 100% |
+| Rate | auto-fade time, 1 s to 60 s | 10 s |
+| Auto Fade | fades the output down; press again to fade back up | up |
+| Model | Console, or the v0.1 engine | Console |
 
-Double-click a knob to return it to its default. Click the needle or either peak meter to clear its peak hold. Every knob and button has a hover hint.
+Drag a knob up or down; its value shows while you drag. Double-click returns it to its default. Click the meter to clear the peak hold. Every control has a hover hint. The small dot under Ext Key turns red when the external key is chosen but no sidechain is routed; the detector then uses this track. Choose the key track in Logic's Side Chain menu at the top of the plug-in window.
+
+## How the console model works, and where each number comes from
+
+What is measured, what is from the circuit, and what is a choice of this project are kept apart below. [docs/measurements.md](docs/measurements.md) is the bench report written by `LindirGBusMeasure`, which runs both engines through the same tests and prints them next to the hardware figures.
+
+- **Feedback detector.** The console's sidechain listens after a sidechain VCA that follows the reduction, so it mostly behaves as a feedback compressor (Gyraf's notes on the circuit; Sound On Sound's compressor topology article; UA's notes on their model). Here the detector level is the key's peak minus the current reduction, and the reduction is solved each sample with backward Euler and a safeguarded Newton step, because a one-sample-delayed loop at 0.1 ms and 10:1 would oscillate. A consequence the measured unit shows too (Thompson and Heilemann, DAFx26): the effective attack is much faster than the switch says. In this model it is the setting divided by the ratio, so 30 ms at 4:1 reaches 63% in 7.5 ms.
+- **Dominant stereo link.** Each key channel is rectified and the larger sets one gain for both channels, as UA describes the console and as SSL's later units call their classic stereo mode. A summed (L+R) key, as in some clones, is not used.
+- **Ratio moves the threshold and the knee.** On the console, the ratio switch sets the rectifier's gain and an offset, so lower ratios start compressing lower and keep the loudness similar (SSL's and UA's manuals). The measured G384 at one threshold reduces a 0 dBFS sine by 14.5, 16.3, and 16.7 dB at 2:1, 4:1, and 10:1, with knees about 3.9 dB and 0.8 dB wide at 2:1 and 4:1 and close to hard at 10:1 (Thompson and Heilemann's dataset, as reported against a circuit model in chijenpeng/classic-bus-compressor). The curve here is fitted to those six numbers: the knee of 4:1 sits 3.2 dB and of 2:1 10.4 dB below the threshold knob, and the knees are 3.9, 0.8, and 0.2 dB. Measured through the full loop after one global calibration, the model gives 14.1–14.6, 16.1–16.5, and 16.7–17.0 dB depending on attack (sag between sine peaks), and knees of 4.1, 0.9, and 0.3 dB.
+- **Timing network.** The detector charges a capacitor through the attack resistor while it is above it, and the capacitor discharges through the release resistor; the capacitor voltage is the reduction in dB (the VCAs are decilinear). Fixed releases are the switch values as time constants. Auto is the console's two RC cells in series: 91k across 0.47 µF (43 ms) and 750k across 6.8 µF (5.1 s). That pairing is the one GroupDIY members measured on original units; the widely copied GSSL schematic swaps the two resistors. After a 10 ms burst the reduction falls to 37% in 49 ms; after one second of compression it takes 3.6 s, and the last 10% takes about 10 s.
+- **Make-up and the VCAs.** Make-up is summed into the audio VCAs' control only, so it never changes the detector. The audio VCAs see the reduction through a 22.7 µs control pole, the console's VCA control network as reported from the 82E27 drawing.
+- **Distortion.** The gain cell itself is modelled as clean. Under gain reduction the model's distortion comes from the gain moving inside each cycle. At 500 Hz with 12 dB of reduction at 4:1 it measures 0.09% to 0.37% depending on attack and release, against 0.22% from a bench test of an SSL 500-series G-bus at 12 dB of compression (GroupDIY, 2021; settings not stated). Nothing was tuned toward that figure.
+- **Meter.** The console's meter is a linear 1 mA coil driven by the control voltage at about 50 µA/dB, 20 dB full scale (Gyraf). Here the needle reads 0 on the left to 20 on the right and follows the block's largest reduction with a 30 ms rise and 180 ms fall. Those two times are a choice, not a measurement.
+- **Auto-fade.** The console's timed fade, 1 to 60 s, following an exponential amplitude curve (UA's manual): the gain moves linearly in dB from 0 to −80 dB over the rate, then to silence, and back up at the same rate. The −80 dB floor is a choice.
+- **Still guessed.** The fixed release times are taken at face value; component values read from the service drawings by forum members suggest the real 0.3–1.2 s time constants may be shorter, which nobody has confirmed. The VCA's own nonlinearity, the console's input and output stages, and the meter's mechanics are not modelled.
+
+Sessions saved by v0.1.0 do not name the model parameter and open on the v0.1 engine, so they sound the same. Switch Model off to move one to the console model.
 
 ## Layout
 
-- `Source/DSP` renders audio. `BusCompressor` is the whole path, run sample by sample. The detector reads the key, which is the track's own input or the Audio Unit sidechain, through the optional high-pass. It takes the larger absolute value of the two key channels, so the compressor is stereo linked and one gain is applied to both main channels. That peak in dB goes through `GainComputer`, a quadratic soft knee 6 dB wide centred on the threshold, with a slope of 1 − 1/ratio above it. `Ballistics` smooths the resulting gain reduction in the log domain. Attack and release are one-pole time constants, so a step reaches 63% of its size after the stated time. Auto release runs two followers: a fast one that releases over 0.1 s, and a slow one that charges from the fast one over 0.6 s and releases over 1.5 s. The applied reduction is the larger of the two, so a short transient lets go in about 0.14 s and three seconds of steady compression takes about 2 s to fall to a quarter. The time constants are original choices, not measurements of a console. Make-up gain applies to the compressed signal, and Mix blends that with the untouched input, so 0% is the dry signal sample for sample. Make-up and Mix ramp over 20 ms. The sidechain high-pass is a second-order Butterworth, a topology-preserving state-variable filter, on the detector feed only. With no reduction, no make-up, and a full mix, the gain is exactly 1, so the audio is bit-exact. `LevelMeter` is the lock-free stereo peak meter from Lindir EQ, used for input and output.
-- `Source/State` owns the `AudioProcessorValueTreeState` parameters and the session `ValueTree`. Ids are `threshold`, `ratio`, `attack`, `release`, `makeup`, `mix`, `scFilter`, `scSource`, and `bypass`. Later stages append ids after these so an older session still opens. The session tree stores `schemaVersion` 1 and `editorWidth`. A parameter a session does not name opens at its default.
-- `Source/UI` is drawn with JUCE vector graphics in the Lindir EQ palette. `NeedleMeter` reads 0 to 20 dB of gain reduction, resting on the right at 0 and swinging left, with a warm band from 12 dB. It reads the largest reduction of each audio block from an atomic at 30 frames a second, and gives the needle its own ballistics, a 30 ms rise and a 180 ms fall, so it moves like a coil rather than a peak meter. A held peak is marked on the scale and printed in the corner. `KnobLook` draws continuous knobs with a value arc and stepped knobs with a dot per position. The window keeps its aspect ratio from 75% to 200% and its width is saved with the session.
+- `Source/DSP` renders audio. `ConsoleDetector` holds the console curve and the timing network. `BusCompressor` runs the detector, the gain, make-up, mix, and the auto-fade, sample by sample, and keeps the v0.1 engine (`GainComputer` and `Ballistics`). The sidechain high-pass is a second-order Butterworth, a topology-preserving state-variable filter, on the detector feed only. With no reduction, no make-up, a full mix, and no fade, the gain is exactly 1, so the audio is bit-exact.
+- `Source/State` owns the `AudioProcessorValueTreeState` parameters and the session `ValueTree`. Ids are `threshold`, `ratio`, `attack`, `release`, `makeup`, `mix`, `scFilter`, `scSource`, `bypass`, and, appended in v0.2.0, `model`, `autoFade`, and `fadeRate`. The session tree stores `schemaVersion` 2 and `editorWidth`. A parameter a session does not name opens at its default, except `model`, which opens on v0.1 when missing.
+- `Source/UI` draws the module in vector graphics: a powder-coat panel, engraved section brackets, knurled knobs with dot scales and legends, square lamp buttons, and `NeedleMeter`. The window keeps its aspect ratio from 75% to 200% and its width is saved with the session. The panel artwork and wordmark are original.
+- `tools/Measure.cpp` is the bench report. `tools/RenderEditor.cpp` renders `docs/editor.png`.
 - `tests` links the same processor the plug-in uses and runs through CTest.
 
-The ext key falls back to the track's own input when no sidechain is routed, and the header says so in red. Choose the key track in Logic's Side Chain menu at the top of the plug-in window.
-
-The gain computer follows Giannoulis, Massberg, and Reiss, "Digital Dynamic Range Compressor Design — A Tutorial and Analysis", *Journal of the Audio Engineering Society* 60(6), 2012, as does the log-domain smoothing ("smooth decoupled" in that paper). The sidechain filter follows Vadim Zavalishin, *The Art of VA Filter Design*.
+The gain computer of the v0.1 engine follows Giannoulis, Massberg, and Reiss, "Digital Dynamic Range Compressor Design — A Tutorial and Analysis", *Journal of the Audio Engineering Society* 60(6), 2012. The sidechain filter follows Vadim Zavalishin, *The Art of VA Filter Design*. The hardware figures come from Benjamin R. Thompson and Michael C. Heilemann, "Evaluating Dynamic Range Compressor Models Using Control-Voltage Measurements: An Approach and Dataset", DAFx26 (arXiv 2606.18573, dataset DOI 10.60593/ur.d.31892026); from chijenpeng/classic-bus-compressor's comparison against that dataset; from Gyraf's SSL clone notes; and from GroupDIY threads on the auto-release network and on G-bus distortion.
 
 ## Build
 
@@ -67,7 +85,12 @@ ctest --test-dir build --output-on-failure
 
 CMake fetches JUCE `7.0.14-security` and Catch2 `v3.9.1`. The plug-in bundle is written under `build/LindirGBus_artefacts/Release/AU/Lindir G Bus.component`.
 
-Unit tests cover the static curve (no reduction below the knee, the slope above it, continuity and monotonicity through it), every attack and release switch position as a time constant at 44.1, 48, and 96 kHz, release settling to exactly zero, auto release letting go of a transient faster than sustained compression, the steady-state reduction of a level over threshold, stereo linking, an external key that ducks the track while the internal key ignores it, the fallback when no sidechain is routed, the sidechain high-pass's corner and slope and its effect on a 40 Hz tone, bypass and below-threshold bit-exactness, make-up gain, 0% and 50% mix, mono, supported and rejected layouts, state round-trip, a session missing parameters, fast automation of every parameter, the needle's mapping and ballistics, the stepped knobs, and the saved editor size. On Linux or Windows the same tests configure and run; the `.component` is not built there. `LindirGBusScreenshot` renders `LindirGBus-editor.png` on either platform.
+Unit tests cover, for the console engine: the feedback curve inverting the feed-forward one, the three measured reductions at one threshold, the knee and threshold order across ratios, the loop settling on the static curve, the effective attack as the setting over the ratio, stability at 0.1 ms and 10:1 at 44.1 and 96 kHz, each fixed release as an RC constant, the Auto network's charge split and the two cells' decay, short and long bursts, make-up not reaching the detector, and the auto-fade's dB-linear ramp, silence, and bit-exact return. For both engines: stereo linking, the external key and its fallback, the sidechain high-pass, bypass and below-threshold bit-exactness, make-up, 0% and 50% mix, mono, layouts, state round-trip, a v0.1 session opening on v0.1, fast automation of every parameter, the needle, the stepped knobs, the IN button, and the saved editor size. For the v0.1 engine: its curve, time constants, and auto release. On Linux or Windows the same tests configure and run; the `.component` is not built there. `LindirGBusMeasure` writes the bench report and `LindirGBusScreenshot` the editor picture on any platform:
+
+```bash
+build/LindirGBusMeasure_artefacts/Release/LindirGBusMeasure docs/measurements.md
+build/LindirGBusScreenshot_artefacts/Release/LindirGBusScreenshot docs/editor.png
+```
 
 ## Install on a Mac
 
@@ -89,4 +112,4 @@ The repository is public. Lindir G Bus is free software licensed under the GNU G
 
 It is built with [JUCE](https://juce.com) 7.0.14-security, Copyright Raw Material Software Limited, used under the GPL as in Lindir EQ. The GPL build shows the JUCE splash screen; that splash is part of the GPL terms and is left enabled (`JUCE_DISPLAY_SPLASH_SCREEN=1`). Unit tests use [Catch2](https://github.com/catchorg/Catch2) v3.9.1, licensed under the Boost Software License 1.0.
 
-This project is not affiliated with or endorsed by Solid State Logic. SSL and the console names are trademarks of their owners and are used here only to describe the behaviour this plug-in follows. The interface, time constants, and code are original; no circuit, panel artwork, or measurement of a commercial unit is reproduced.
+This project is not affiliated with or endorsed by Solid State Logic or Universal Audio. SSL and the console names are trademarks of their owners and are used here only to describe the behaviour this plug-in follows. The code and panel artwork are original. Component values and measurements cited above are public facts about the hardware, credited to their sources; no schematic, panel artwork, or code from them is reproduced.
