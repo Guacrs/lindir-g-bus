@@ -18,6 +18,65 @@ auval -v aufx Lngb Guac
 
 <img src="docs/editor.png" alt="Editor" width="360">
 
+## Install in Logic Pro, step by step
+
+There is no ready-made download yet, so the plug-in has to be built once. Option A builds it on your Mac and costs nothing. Option B has GitHub build it, which uses GitHub Actions minutes.
+
+### Option A: build it on your Mac
+
+1. **Install the tools.** Install Xcode from the App Store and open it once so it finishes setting up. Then install [Homebrew](https://brew.sh) and run:
+   ```bash
+   brew install cmake ninja
+   ```
+2. **Download the code.**
+   ```bash
+   git clone https://github.com/Guacrs/lindir-g-bus.git
+   cd lindir-g-bus
+   ```
+3. **Build.** The first build downloads JUCE and takes a few minutes.
+   ```bash
+   export MACOSX_DEPLOYMENT_TARGET=11.0
+   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+   cmake --build build
+   ```
+   If it stops with an error about `CGWindowListCreateImage` being unavailable, your Xcode is newer than JUCE 7 supports. Download Xcode 16.4 from [Apple's developer downloads](https://developer.apple.com/download/all/), put it in Applications as `Xcode_16.4.app`, run `export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer`, delete the `build` folder, and repeat this step.
+4. **Install the plug-in.**
+   ```bash
+   COMPONENT="build/LindirGBus_artefacts/Release/AU/Lindir G Bus.component"
+   codesign --force --deep --sign - "$COMPONENT"
+   mkdir -p ~/Library/Audio/Plug-Ins/Components
+   ditto "$COMPONENT" ~/Library/Audio/Plug-Ins/Components/"Lindir G Bus.component"
+   ```
+5. **Check it.** This should end with `AU VALIDATION SUCCEEDED`:
+   ```bash
+   killall -9 AudioComponentRegistrar 2>/dev/null; auval -v aufx Lngb Guac
+   ```
+6. **Open it in Logic.** Restart Logic Pro. On a stereo track or the Stereo Out, click an empty Audio FX slot and choose **Audio Units → Guacrs → Lindir G Bus**. If it is missing, open **Logic Pro → Settings → Plug-in Manager**, select **Guacrs**, and click **Reset & Rescan Selection**.
+
+### Option B: let GitHub build it (uses Actions minutes)
+
+1. On GitHub, open the repository's **Actions** tab, choose **CI** on the left, click **Run workflow**, keep `main`, and click the green **Run workflow** button.
+2. When the run finishes (about 15 to 30 minutes), open it and download **LindirGBus-AU** under Artifacts. Unzip it, and unzip the `LindirGBus-AU.zip` inside it, until you have `Lindir G Bus.component`.
+3. In Terminal, type `COMPONENT=` (no space after the `=`), drag `Lindir G Bus.component` from Finder into the Terminal window, and press Return. Then clear the download quarantine and install:
+   ```bash
+   xattr -cr "$COMPONENT"
+   mkdir -p ~/Library/Audio/Plug-Ins/Components
+   ditto "$COMPONENT" ~/Library/Audio/Plug-Ins/Components/"Lindir G Bus.component"
+   killall -9 AudioComponentRegistrar 2>/dev/null; auval -v aufx Lngb Guac
+   ```
+4. Open it in Logic as in step 6 of Option A.
+
+### Using it
+
+- **Quick start on a mix bus:** Ratio 2 or 4, Attack 10 or 30, Release Auto, then turn Threshold down until the needle moves 1 to 4 dB on the loudest parts. Use Make-Up to match the level with IN on and off.
+- **Sidechain:** pick the key track in the **Side Chain** menu at the top of the plug-in window, then press **EXT KEY**. The dot under EXT KEY turns red if no sidechain is routed.
+- **Auto-fade:** set **RATE**, press **AUTO FADE** to fade out, and press it again to fade back in.
+- **Old sessions:** a session saved with v0.1.0 opens with **MODEL** lit and keeps its old sound. Turn MODEL off for the console model.
+
+### Update or remove
+
+To update, pull the new code (`git pull`), repeat steps 3 to 5, and restart Logic. To remove it, delete `~/Library/Audio/Plug-Ins/Components/Lindir G Bus.component` and restart Logic.
+
 ## Controls
 
 | Control | Range | Default |
@@ -94,17 +153,7 @@ build/LindirGBusScreenshot_artefacts/Release/LindirGBusScreenshot docs/editor.pn
 
 ## Install on a Mac
 
-Ad-hoc sign the bundle if macOS has not already, then copy it into the user Audio Unit folder:
-
-```bash
-COMPONENT="build/LindirGBus_artefacts/Release/AU/Lindir G Bus.component"
-codesign --force --deep --sign - "$COMPONENT"
-mkdir -p ~/Library/Audio/Plug-Ins/Components
-ditto "$COMPONENT" ~/Library/Audio/Plug-Ins/Components/"Lindir G Bus.component"
-auval -v aufx Lngb Guac
-```
-
-Restart Logic Pro, or rescan plug-ins, and load **Lindir G Bus** from the Guacrs manufacturer list.
+See [Install in Logic Pro, step by step](#install-in-logic-pro-step-by-step) above.
 
 ## Licence
 
