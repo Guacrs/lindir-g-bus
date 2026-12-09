@@ -110,6 +110,6 @@ Restart Logic Pro, or rescan plug-ins, and load **Lindir G Bus** from the Guacrs
 
 The repository is public. Lindir G Bus is free software licensed under the GNU General Public License version 3, or any later version, for personal use. See [LICENSE](LICENSE).
 
-It is built with [JUCE](https://juce.com) 7.0.14-security, Copyright Raw Material Software Limited, used under the GPL as in Lindir EQ. The GPL build shows the JUCE splash screen; that splash is part of the GPL terms and is left enabled (`JUCE_DISPLAY_SPLASH_SCREEN=1`). Unit tests use [Catch2](https://github.com/catchorg/Catch2) v3.9.1, licensed under the Boost Software License 1.0.
+Built with [JUCE](https://juce.com) 7.0.14-security, Copyright Raw Material Software Limited, used under the GNU GPL v3 with this project's source public. The JUCE 7 licence requires the "Made with JUCE" splash screen only for closed-source software under its free Personal and Educational licences, so this GPL build turns it off (`JUCE_DISPLAY_SPLASH_SCREEN=0`). Unit tests use [Catch2](https://github.com/catchorg/Catch2) v3.9.1, licensed under the Boost Software License 1.0.
 
 This project is not affiliated with or endorsed by Solid State Logic or Universal Audio. SSL and the console names are trademarks of their owners and are used here only to describe the behaviour this plug-in follows. The code and panel artwork are original. Component values and measurements cited above are public facts about the hardware, credited to their sources; no schematic, panel artwork, or code from them is reproduced.

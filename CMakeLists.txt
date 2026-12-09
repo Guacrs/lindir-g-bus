@@ -47,7 +47,7 @@ target_compile_definitions(LindirGBusCore
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
-        JUCE_DISPLAY_SPLASH_SCREEN=1)
+        JUCE_DISPLAY_SPLASH_SCREEN=0)
 
 target_link_libraries(LindirGBusCore
     PUBLIC
@@ -87,7 +87,7 @@ if(APPLE)
             JUCE_WEB_BROWSER=0
             JUCE_USE_CURL=0
             JUCE_VST3_CAN_REPLACE_VST2=0
-            JUCE_DISPLAY_SPLASH_SCREEN=1)
+            JUCE_DISPLAY_SPLASH_SCREEN=0)
 
     target_link_libraries(LindirGBus
         PUBLIC
@@ -114,7 +114,7 @@ target_compile_definitions(LindirGBusScreenshot
     PRIVATE
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
-        JUCE_DISPLAY_SPLASH_SCREEN=1)
+        JUCE_DISPLAY_SPLASH_SCREEN=0)
 
 target_link_libraries(LindirGBusScreenshot
     PRIVATE
@@ -132,7 +132,7 @@ juce_add_console_app(LindirGBusMeasure
     NEEDS_CURL FALSE)
 
 target_sources(LindirGBusMeasure PRIVATE tools/Measure.cpp)
-target_compile_definitions(LindirGBusMeasure PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=1)
+target_compile_definitions(LindirGBusMeasure PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
 target_link_libraries(LindirGBusMeasure
     PRIVATE
         LindirGBusCore
