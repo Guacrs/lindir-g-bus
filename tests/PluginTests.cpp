@@ -210,7 +210,7 @@ TEST_CASE("Session state round-trips and records the schema version")
         testing::setParameter(processor, ids::release, 2.0f);
         testing::setParameter(processor, ids::makeup, 4.5f);
         testing::setParameter(processor, ids::mix, 70.0f);
-        testing::setParameter(processor, ids::sidechainFilter, 3.0f);
+        testing::setParameter(processor, ids::sidechainHighPass, 150.0f);
         testing::setParameter(processor, ids::sidechainSource, 1.0f);
         processor.getStateInformation(saved);
     }
@@ -312,7 +312,7 @@ TEST_CASE("Fast automation of every parameter stays finite and bounded")
     juce::AudioBuffer<float> buffer(2, 64);
     const char* parameterIds[] = { ids::threshold, ids::ratio, ids::attack, ids::release, ids::makeup,
                                    ids::mix, ids::sidechainFilter, ids::sidechainSource, ids::model,
-                                   ids::fadeRate, ids::oversampling, ids::headroom };
+                                   ids::fadeRate, ids::oversampling, ids::headroom, ids::sidechainHighPass };
 
     for (int index = 0; index < 4000; ++index)
     {

@@ -26,6 +26,9 @@ inline constexpr const char* fadeRate = "fadeRate";
 inline constexpr const char* oversampling = "oversampling";
 // v0.2.5
 inline constexpr const char* headroom = "headroom";
+// v0.2.6. Replaces scFilter, which stays in the layout so older sessions and
+// their automation lanes still load, but no longer drives the filter.
+inline constexpr const char* sidechainHighPass = "scHpfHz";
 } // namespace ParameterIDs
 
 // Engine. A session without the model parameter was saved by v0.1 and opens
@@ -69,7 +72,14 @@ inline constexpr int releaseCount = 5;
 inline constexpr int releaseAutoIndex = 4;
 inline constexpr int releaseDefaultIndex = releaseAutoIndex;
 
-// Sidechain high-pass. Index 0 is off.
+// Sidechain high-pass, continuous from v0.2.6. Values under 20 Hz are Off,
+// and the bottom of the range is Off so it is the default.
+inline constexpr float sidechainHighPassOff = 19.0f;
+inline constexpr float sidechainHighPassMin = 20.0f;
+inline constexpr float sidechainHighPassMax = 500.0f;
+
+// The five steps of the v0.1 to v0.2.5 sidechain high-pass. Index 0 is off.
+// Read only to carry an older session's step over to the continuous control.
 inline constexpr float sidechainFilterHz[] = { 0.0f, 60.0f, 90.0f, 150.0f, 250.0f };
 inline constexpr const char* sidechainFilterNames[] = { "Off", "60 Hz", "90 Hz", "150 Hz", "250 Hz" };
 inline constexpr int sidechainFilterCount = 5;
@@ -87,5 +97,5 @@ inline constexpr float makeupMin = -10.0f;
 inline constexpr float makeupMax = 20.0f;
 
 // Session tree property. Bumped whenever a later stage changes what a session holds.
-inline constexpr int schemaVersion = 4;
+inline constexpr int schemaVersion = 5;
 } // namespace lindirg

@@ -421,7 +421,8 @@ TEST_CASE("Session loads saves and automation from another thread while audio ru
 
     juce::Random random(11);
     const char* parameterIds[] = { ids::threshold, ids::ratio, ids::attack, ids::release, ids::makeup, ids::mix,
-                                   ids::sidechainFilter, ids::model, ids::autoFade, ids::fadeRate, ids::bypass };
+                                   ids::sidechainFilter, ids::model, ids::autoFade, ids::fadeRate, ids::bypass,
+                                   ids::sidechainHighPass };
 
     for (int round = 0; round < 300; ++round)
     {

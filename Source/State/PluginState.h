@@ -29,7 +29,7 @@ public:
     float getReleaseSeconds() const noexcept;
     float getMakeupDb() const noexcept;
     float getMix() const noexcept; // 0..1
-    float getSidechainFilterHz() const noexcept; // 0 when off
+    float getSidechainFilterHz() const noexcept; // 0 when off, else 20 to 500 Hz
     SidechainSource getSidechainSource() const noexcept;
     bool isBypassed() const noexcept;
     int getModelIndex() const noexcept; // 0 console, 1 v0.1
@@ -60,6 +60,7 @@ private:
     std::atomic<float>* fadeRate = nullptr;
     std::atomic<float>* oversampling = nullptr;
     std::atomic<float>* headroom = nullptr;
+    std::atomic<float>* sidechainHighPass = nullptr;
 };
 
 } // namespace lindirg

@@ -37,6 +37,7 @@ PluginState::PluginState(juce::AudioProcessor& processor)
     fadeRate = apvts.getRawParameterValue(ParameterIDs::fadeRate);
     oversampling = apvts.getRawParameterValue(ParameterIDs::oversampling);
     headroom = apvts.getRawParameterValue(ParameterIDs::headroom);
+    sidechainHighPass = apvts.getRawParameterValue(ParameterIDs::sidechainHighPass);
 
     apvts.state.setProperty("schemaVersion", schemaVersion, nullptr);
 }
@@ -86,7 +87,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
 
     parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID { ParameterIDs::sidechainFilter, 1 },
-        "Sidechain HPF",
+        "Sidechain HPF (old steps)",
         names(sidechainFilterNames, sidechainFilterCount),
         0));
 
@@ -136,6 +137,30 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
         names(headroomNames, headroomCount),
         0));
 
+    // v0.2.6, appended. 19 Hz and below reads as Off.
+    juce::NormalisableRange<float> highPassRange { sidechainHighPassOff, sidechainHighPassMax, 1.0f };
+    highPassRange.setSkewForCentre(100.0f);
+    parameters.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { ParameterIDs::sidechainHighPass, 5 },
+        "Sidechain HPF",
+        highPassRange,
+        sidechainHighPassOff,
+        juce::AudioParameterFloatAttributes()
+            .withStringFromValueFunction([](float value, int)
+                                         {
+                                             return value < sidechainHighPassMin
+                                                        ? juce::String("Off")
+                                                        : juce::String(juce::roundToInt(value)) + " Hz";
+                                         })
+            .withValueFromStringFunction([](const juce::String& text)
+                                         {
+                                             const auto trimmed = text.trim();
+                                             if (trimmed.isEmpty() || trimmed.startsWithIgnoreCase("off"))
+                                                 return sidechainHighPassOff;
+                                             return juce::jlimit(sidechainHighPassOff, sidechainHighPassMax,
+                                                                 trimmed.getFloatValue());
+                                         })));
+
     return { parameters.begin(), parameters.end() };
 }
 
@@ -170,7 +195,11 @@ float PluginState::getReleaseSeconds() const noexcept
 
 float PluginState::getMakeupDb() const noexcept { return toTenthDb(makeup->load(std::memory_order_relaxed)); }
 float PluginState::getMix() const noexcept { return juce::jlimit(0.0f, 1.0f, mix->load(std::memory_order_relaxed) * 0.01f); }
-float PluginState::getSidechainFilterHz() const noexcept { return sidechainFilterHz[choiceIndex(sidechainFilter, sidechainFilterCount)]; }
+float PluginState::getSidechainFilterHz() const noexcept
+{
+    const float hz = sidechainHighPass->load(std::memory_order_relaxed);
+    return hz < sidechainHighPassMin ? 0.0f : std::round(std::min(hz, sidechainHighPassMax));
+}
 
 SidechainSource PluginState::getSidechainSource() const noexcept
 {
@@ -198,15 +227,40 @@ void PluginState::replaceState(const juce::ValueTree& state)
         return;
 
     // A parameter a session does not name opens at its default, except the
-    // model: a session from before it existed opens on the v0.1 engine. The
+    // model and the sidechain high-pass (below): a session from before it existed opens on the v0.1 engine. The
     // value is written into the loaded tree before it is applied, so the host
     // hears one load, not a parameter change in the middle of it.
     auto loaded = state.createCopy();
     bool namesModel = false;
+    bool namesHighPass = false;
+    juce::var oldStep;
 
     for (const auto& child : loaded)
-        if (child.hasType("PARAM") && child.getProperty("id").toString() == ParameterIDs::model)
-            namesModel = true;
+    {
+        if (! child.hasType("PARAM"))
+            continue;
+
+        const auto id = child.getProperty("id").toString();
+        namesModel = namesModel || id == ParameterIDs::model;
+        namesHighPass = namesHighPass || id == ParameterIDs::sidechainHighPass;
+
+        if (id == ParameterIDs::sidechainFilter)
+            oldStep = child.getProperty("value");
+    }
+
+    // A session from before v0.2.6 keeps its sidechain high-pass step, now as
+    // the continuous control's frequency.
+    if (! namesHighPass)
+    {
+        const int step = oldStep.isVoid() ? 0
+                                          : juce::jlimit(0, sidechainFilterCount - 1,
+                                                         static_cast<int>(std::lround(static_cast<double>(oldStep))));
+        const float hz = step == 0 ? sidechainHighPassOff : sidechainFilterHz[step];
+        juce::ValueTree highPassParam("PARAM");
+        highPassParam.setProperty("id", ParameterIDs::sidechainHighPass, nullptr);
+        highPassParam.setProperty("value", hz, nullptr);
+        loaded.appendChild(highPassParam, nullptr);
+    }
 
     if (! namesModel)
     {
