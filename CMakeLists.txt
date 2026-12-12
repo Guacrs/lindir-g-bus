@@ -5,7 +5,7 @@ if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
 endif()
 
 project(LindirGBus
-    VERSION 0.2.1
+    VERSION 0.2.3
     DESCRIPTION "Lindir G Bus"
     LANGUAGES C CXX)
 
@@ -41,6 +41,11 @@ add_library(LindirGBusCore STATIC
     Source/UI/KnobLook.cpp)
 
 target_include_directories(LindirGBusCore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+
+# The version the Audio Unit reports to the host comes from project() above.
+# The tests check it against the newest shipped stage in ROADMAP.md, so a
+# release cannot go out with an old number again.
+target_compile_definitions(LindirGBusCore PUBLIC LINDIRG_VERSION_STRING="${PROJECT_VERSION}")
 
 target_compile_definitions(LindirGBusCore
     PUBLIC
@@ -147,12 +152,15 @@ add_executable(LindirGBusTests
     tests/ConsoleTests.cpp
     tests/ReviewFixTests.cpp
     tests/PluginTests.cpp
-    tests/UiTests.cpp)
+    tests/UiTests.cpp
+    tests/BugFixTests.cpp)
 
 target_link_libraries(LindirGBusTests
     PRIVATE
         LindirGBusCore
         Catch2::Catch2)
+
+target_compile_definitions(LindirGBusTests PRIVATE LINDIRG_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 
 include(CTest)
 include(Catch)

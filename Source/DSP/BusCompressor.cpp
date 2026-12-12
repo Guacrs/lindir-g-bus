@@ -274,7 +274,28 @@ void BusCompressor::setSettings(const CompressorSettings& settings, bool snap) n
     }
 }
 
-void BusCompressor::process(juce::AudioBuffer<float>& main, const juce::AudioBuffer<float>* sidechain) noexcept
+void BusCompressor::applyFade(juce::AudioBuffer<float>& main) noexcept
+{
+    const int channels = main.getNumChannels();
+    const int numSamples = main.getNumSamples();
+    float* const* data = main.getArrayOfWritePointers();
+
+    for (int sample = 0; sample < numSamples; ++sample)
+    {
+        const float gain = fade.next();
+
+        if (juce::exactlyEqual(gain, 1.0f))
+            continue;
+
+        for (int channel = 0; channel < channels; ++channel)
+            data[channel][sample] *= gain;
+    }
+
+    fadeDb.store(fade.currentDb(), std::memory_order_relaxed);
+}
+
+void BusCompressor::process(juce::AudioBuffer<float>& main, const juce::AudioBuffer<float>* sidechain,
+                            bool includeFade) noexcept
 {
     const int channels = main.getNumChannels();
     const int numSamples = main.getNumSamples();
@@ -347,7 +368,7 @@ void BusCompressor::process(juce::AudioBuffer<float>& main, const juce::AudioBuf
 
         const float makeup = makeupLinear.getNextValue();
         const float mix = mixAmount.getNextValue();
-        const float fadeGain = fade.next();
+        const float fadeGain = includeFade ? fade.next() : 1.0f;
         const float wetGain = toGain(-reduction) * makeup;
         const float gain = ((1.0f - mix) + mix * wetGain) * fadeGain;
 
