@@ -132,11 +132,14 @@ void LindirGBusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         wasBypassed = bypassed;
     }
 
-    // Fully bypassed and settled: the buffer leaves exactly as it came in.
-    // The detectors restart from rest when the compressor comes back in.
+    // Fully bypassed and settled: the compressor is out, and the buffer
+    // leaves exactly as it came in unless the auto-fade is moving. The fade
+    // is the console's fader, not part of the compressor, so it keeps
+    // running. The detectors restart from rest when the compressor comes back.
     if (! inAmount.isSmoothing() && inAmount.getTargetValue() <= 0.0f)
     {
         compressor.reset();
+        compressor.applyFade(main);
         return;
     }
 
@@ -146,6 +149,7 @@ void LindirGBusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         sidechain = getBusBuffer(buffer, true, 1);
 
     crossfadeBypass(main, sidechain.getNumChannels() > 0 ? &sidechain : nullptr);
+    compressor.applyFade(main);
 }
 
 void LindirGBusAudioProcessor::crossfadeBypass(juce::AudioBuffer<float>& main,
@@ -159,7 +163,7 @@ void LindirGBusAudioProcessor::crossfadeBypass(juce::AudioBuffer<float>& main,
 
     if (! inAmount.isSmoothing())
     {
-        compressor.process(main, sidechain);
+        compressor.process(main, sidechain, false);
         return;
     }
 
@@ -200,7 +204,7 @@ void LindirGBusAudioProcessor::crossfadeBypass(juce::AudioBuffer<float>& main,
             key = &keyChunk;
         }
 
-        compressor.process(mainChunk, key);
+        compressor.process(mainChunk, key, false);
 
         for (int sample = 0; sample < count; ++sample)
         {

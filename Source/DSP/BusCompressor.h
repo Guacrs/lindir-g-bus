@@ -172,7 +172,15 @@ public:
     void setSettings(const CompressorSettings& settings, bool snap = false) noexcept;
 
     // sidechain may be nullptr, in which case the main input is the key.
-    void process(juce::AudioBuffer<float>& main, const juce::AudioBuffer<float>* sidechain) noexcept;
+    // With includeFade false the auto-fade is left out, for a caller that
+    // runs it after its own bypass stage with applyFade().
+    void process(juce::AudioBuffer<float>& main, const juce::AudioBuffer<float>* sidechain,
+                 bool includeFade = true) noexcept;
+
+    // Runs the auto-fade alone over the buffer. The console's fade belongs to
+    // the fader, not the compressor, so it keeps running while IN is off.
+    // Leaves the buffer bit-exact while the fade is idle at full level.
+    void applyFade(juce::AudioBuffer<float>& main) noexcept;
 
     // Largest applied reduction in the last block, in dB. Lock-free.
     float blockReductionDb() const noexcept { return lastBlockReduction.load(std::memory_order_relaxed); }
