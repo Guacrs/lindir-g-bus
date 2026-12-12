@@ -4,6 +4,7 @@
 #pragma once
 
 #include "DSP/BusCompressor.h"
+#include "DSP/ConsoleNoise.h"
 #include "DSP/DryDelay.h"
 #include "State/CompareSlots.h"
 #include "State/ParameterHistory.h"
@@ -106,6 +107,7 @@ private:
     void crossfadeBypass(juce::AudioBuffer<float>& main, const juce::AudioBuffer<float>* sidechain);
     // The compressor, at the host rate or oversampled. Does not allocate.
     void runWet(juce::AudioBuffer<float>& main, const juce::AudioBuffer<float>* sidechain) noexcept;
+    void runCompressor(juce::AudioBuffer<float>& main, const juce::AudioBuffer<float>* sidechain) noexcept;
     // Starts and finishes a change of oversampling, on the audio thread.
     void updateOversampling() noexcept;
     void applyOversampling(int index) noexcept;
@@ -119,6 +121,7 @@ private:
     CompareSlots compare;
     PresetLibrary presets;
     BusCompressor compressor;
+    ConsoleNoise noise;
     std::atomic<bool> hostPlaying { false };
 
     // Set by setStateInformation on the message thread; the audio thread

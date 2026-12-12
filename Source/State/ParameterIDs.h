@@ -40,6 +40,8 @@ inline constexpr const char* extendedRelease = "extRelease";
 inline constexpr const char* range = "range";
 // v0.3.3, appended.
 inline constexpr const char* stereoMode = "stereoMode";
+// v0.3.4, appended.
+inline constexpr const char* noise = "noise";
 } // namespace ParameterIDs
 
 // Engine. A session without the model parameter was saved by v0.1 and opens
@@ -151,5 +153,5 @@ inline constexpr const char* stereoModeNames[] = { "Linked", "Summed", "Dual Mon
 inline constexpr int stereoModeCount = 4;
 
 // Session tree property. Bumped whenever a later stage changes what a session holds.
-inline constexpr int schemaVersion = 8;
+inline constexpr int schemaVersion = 9;
 } // namespace lindirg

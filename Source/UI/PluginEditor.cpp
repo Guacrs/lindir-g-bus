@@ -179,6 +179,13 @@ PluginEditor::PluginEditor(LindirGBusAudioProcessor& owner)
     parallelAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
         processor.getState().apvts, ParameterIDs::mixMode, parallel);
 
+    noiseButton.getProperties().set(KnobLook::lampProperty, "ffd8d8d8");
+    noiseButton.setClickingTogglesState(true);
+    noiseButton.setTooltip("Lit: adds a very low console noise floor, about -106 dBFS on each side. It is faded with Auto Fade and left out when IN is off.");
+    addAndMakeVisible(noiseButton);
+    noiseAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+        processor.getState().apvts, ParameterIDs::noise, noiseButton);
+
     legacy.getProperties().set(KnobLook::lampProperty, "ffd8d8d8");
     legacy.setClickingTogglesState(true);
     legacy.setTooltip("Lit: the v0.1 engine (feed-forward, 6 dB knee). Off: the console model. Sessions from v0.1 open lit.");
@@ -423,6 +430,7 @@ void PluginEditor::paint(juce::Graphics& g)
     };
     legendUnder(legacy, "MODEL");
     legendUnder(parallel, "MIX MODE");
+    legendUnder(noiseButton, "NOISE");
     legendUnder(extendedButton, "EXTENDED");
 
     // Sidechain status dot under EXT KEY.
@@ -460,6 +468,7 @@ void PluginEditor::resized()
     legacy.setBounds(scaled(juce::Rectangle<float>(28.0f, 28.0f).withCentre({ centreColumn, fadeTop + 32.0f })));
     extendedButton.setBounds(scaled(juce::Rectangle<float>(26.0f, 26.0f).withCentre({ centreColumn, compressorTop + 150.0f })));
     parallel.setBounds(scaled(juce::Rectangle<float>(28.0f, 28.0f).withCentre({ centreColumn, outputTop + 32.0f })));
+    noiseButton.setBounds(scaled(juce::Rectangle<float>(34.0f, 28.0f).withCentre({ centreColumn, analogTop + 32.0f })));
 
     // The bar: undo and redo, the A/B pair, then presets in what is left.
     float x = 26.0f;
