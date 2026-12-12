@@ -201,7 +201,12 @@ void BusCompressor::prepare(double sampleRate, int samplesPerBlock)
         const float mixNow = mixAmount.getCurrentValue();
         const float thresholdNow = thresholdRamp.getCurrentValue();
         const float weightNow = consoleWeight.getCurrentValue();
+        const float colourNow = colourAmount.getCurrentValue();
+        const float colourTarget = colourAmount.getTargetValue();
+        const float ceilingNow = colourCeiling.getCurrentValue();
         makeupLinear.reset(rate, rampSeconds);
+        colourAmount.reset(rate, rampSeconds);
+        colourCeiling.reset(rate, rampSeconds);
         mixAmount.reset(rate, rampSeconds);
         thresholdRamp.reset(rate, rampSeconds);
         consoleWeight.reset(rate, engineFadeSeconds);
@@ -212,7 +217,12 @@ void BusCompressor::prepare(double sampleRate, int samplesPerBlock)
             mixAmount.setCurrentAndTargetValue(mixNow);
             thresholdRamp.setCurrentAndTargetValue(thresholdNow);
             consoleWeight.setCurrentAndTargetValue(weightNow);
+            colourAmount.setCurrentAndTargetValue(colourNow);
+            colourAmount.setTargetValue(colourTarget);
+            colourCeiling.setCurrentAndTargetValue(ceilingNow);
         }
+
+        dcBlocker.prepare(rate, ConsoleColour::dcBlockerHz);
     }
 
     ballistics.prepareKeepingState(rate);
@@ -234,6 +244,7 @@ void BusCompressor::reset() noexcept
     audioReduction = 0.0f;
     consoleReduction = 0.0f;
     feedForwardReduction = 0.0f;
+    dcBlocker.reset();
     lastBlockReduction.store(0.0f, std::memory_order_relaxed);
 }
 
@@ -257,6 +268,30 @@ void BusCompressor::setSettings(const CompressorSettings& settings, bool snap) n
 
     const float makeupTarget = toGain(current.makeupDb);
     const float weightTarget = current.engine == Engine::console ? 1.0f : 0.0f;
+    const bool coloured = current.headroomDb > 0.0f;
+    const float colourTarget = coloured ? 1.0f : 0.0f;
+
+    // The ceiling only matters while the colour is in. Coming in from Clean,
+    // it starts at its new value and the colour fades in; going to Clean,
+    // it stays where it was while the colour fades out.
+    if (coloured)
+    {
+        const float ceiling = ConsoleColour::ceilingForHeadroom(current.headroomDb);
+        const bool wasOut = colourAmount.getCurrentValue() <= 0.0f && colourAmount.getTargetValue() <= 0.0f;
+
+        if (snap || wasOut)
+            colourCeiling.setCurrentAndTargetValue(ceiling);
+        else
+            colourCeiling.setTargetValue(ceiling);
+
+        if (wasOut)
+            dcBlocker.reset();
+    }
+
+    if (snap)
+        colourAmount.setCurrentAndTargetValue(colourTarget);
+    else
+        colourAmount.setTargetValue(colourTarget);
 
     if (snap)
     {
@@ -312,6 +347,9 @@ void BusCompressor::process(juce::AudioBuffer<float>& main, const juce::AudioBuf
     float* const* data = main.getArrayOfWritePointers();
     const float* const* keyData = key.getArrayOfReadPointers();
     float blockMax = 0.0f;
+    // The colour runs while a Headroom is set or while it fades out. Clean
+    // and settled leaves the per-sample gain path below, bit-exact at unity.
+    const bool colourOn = colourAmount.isSmoothing() || colourAmount.getTargetValue() > 0.0f;
 
     for (int sample = 0; sample < numSamples; ++sample)
     {
@@ -369,7 +407,31 @@ void BusCompressor::process(juce::AudioBuffer<float>& main, const juce::AudioBuf
         const float makeup = makeupLinear.getNextValue();
         const float mix = mixAmount.getNextValue();
         const float fadeGain = includeFade ? fade.next() : 1.0f;
-        const float wetGain = toGain(-reduction) * makeup;
+        const float vcaGain = toGain(-reduction);
+        const float wetGain = vcaGain * makeup;
+
+        if (colourOn)
+        {
+            const float amount = colourAmount.getNextValue();
+            const float ceiling = colourCeiling.getNextValue();
+
+            for (int channel = 0; channel < channels; ++channel)
+            {
+                const float in = data[channel][sample];
+                const int lane = std::min(channel, DcBlocker::maxChannels - 1);
+                float wet = ConsoleColour::stage(in, ceiling, ConsoleColour::inputBias) * vcaGain;
+                wet = ConsoleColour::vca(wet, ceiling, reduction) * makeup;
+                wet = ConsoleColour::stage(wet, ceiling, ConsoleColour::outputBias);
+                wet = dcBlocker.process(lane, wet);
+
+                const float plain = in * wetGain;
+                const float coloured = plain + amount * (wet - plain);
+                data[channel][sample] = ((1.0f - mix) * in + mix * coloured) * fadeGain;
+            }
+
+            continue;
+        }
+
         const float gain = ((1.0f - mix) + mix * wetGain) * fadeGain;
 
         // Unity stays bit-exact: no multiply when nothing changes the level.

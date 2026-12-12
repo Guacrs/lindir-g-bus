@@ -36,6 +36,8 @@ public:
     bool isAutoFadeOut() const noexcept;
     float getFadeRateSeconds() const noexcept;
     int getOversamplingIndex() const noexcept; // 0 off, 1 2x, 2 4x
+    int getHeadroomIndex() const noexcept; // 0 clean
+    float getHeadroomDb() const noexcept; // 0 when clean
 
     juce::ValueTree copyState();
     void replaceState(const juce::ValueTree& state);
@@ -57,6 +59,7 @@ private:
     std::atomic<float>* autoFade = nullptr;
     std::atomic<float>* fadeRate = nullptr;
     std::atomic<float>* oversampling = nullptr;
+    std::atomic<float>* headroom = nullptr;
 };
 
 } // namespace lindirg

@@ -5,7 +5,7 @@ if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
 endif()
 
 project(LindirGBus
-    VERSION 0.2.4
+    VERSION 0.2.5
     DESCRIPTION "Lindir G Bus"
     LANGUAGES C CXX)
 
@@ -154,7 +154,8 @@ add_executable(LindirGBusTests
     tests/PluginTests.cpp
     tests/UiTests.cpp
     tests/BugFixTests.cpp
-    tests/OversamplingTests.cpp)
+    tests/OversamplingTests.cpp
+    tests/ColourTests.cpp)
 
 target_link_libraries(LindirGBusTests
     PRIVATE

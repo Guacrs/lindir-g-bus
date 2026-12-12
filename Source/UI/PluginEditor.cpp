@@ -64,6 +64,9 @@ PluginEditor::PluginEditor(LindirGBusAudioProcessor& owner)
     addKnob(ParameterIDs::fadeRate, "RATE  s", { left, fadeTop + 40.0f },
             "Auto-fade time, 1 to 60 s. The fade is linear in dB.",
             legendsAt(ParameterIDs::fadeRate, { { 1.0f, "1" }, { 3.0f, "3" }, { 10.0f, "10" }, { 30.0f, "30" }, { 60.0f, "60" } }), 11, " s");
+    addKnob(ParameterIDs::headroom, "HEADROOM  dB", { left, analogTop + 40.0f },
+            "The console's input stage, VCA, and output stage. The number is how far above 0 dBu (-18 dBFS) they clip, so less headroom is more colour. Clean leaves them out.",
+            { { 0.0f, "CLEAN" }, { 1.0f / 7.0f, "28" }, { 4.0f / 7.0f, "16" }, { 1.0f, "4" } }, 8);
     addKnob(ParameterIDs::oversampling, "OVERSAMPLE", { right, analogTop + 40.0f },
             "Runs the detector and the gain stage at 2 or 4 times the host rate, so fast peaks are read in full and fast gain moves do not alias. Adds a few samples of latency, which Logic compensates.",
             { { 0.0f, "OFF" }, { 0.5f, "2x" }, { 1.0f, "4x" } }, 3);

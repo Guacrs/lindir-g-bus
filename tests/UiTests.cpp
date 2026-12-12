@@ -58,7 +58,7 @@ TEST_CASE("Editor builds every control, and switches step like the console")
     } expected[] = {
         { ids::threshold, 0 }, { ids::ratio, 3 },  { ids::attack, 6 },          { ids::release, 5 },
         { ids::makeup, 0 },    { ids::mix, 0 },    { ids::sidechainFilter, 5 }, { ids::fadeRate, 0 },
-        { ids::oversampling, 3 },
+        { ids::oversampling, 3 }, { ids::headroom, 8 },
     };
 
     for (const auto& control : expected)
