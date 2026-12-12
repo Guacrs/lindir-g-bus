@@ -55,9 +55,11 @@ PluginEditor::PluginEditor(LindirGBusAudioProcessor& owner)
     addKnob(ParameterIDs::ratio, "RATIO", { left, compressorTop + 270.0f },
             "2:1, 4:1, or 10:1. Lower ratios lower the effective threshold and soften the knee, so loudness stays similar.",
             { { 0.0f, "2" }, { 0.5f, "4" }, { 1.0f, "10" } }, 3);
-    addKnob(ParameterIDs::sidechainFilter, "SC HPF  Hz", { left, keyTop + 40.0f },
-            "High-pass on the detector only, so low end drives the compressor less.",
-            { { 0.0f, "OFF" }, { 0.25f, "60" }, { 0.5f, "90" }, { 0.75f, "150" }, { 1.0f, "250" } }, 5);
+    addKnob(ParameterIDs::sidechainHighPass, "SC HPF  Hz", { left, keyTop + 40.0f },
+            "High-pass on the detector only, so low end drives the compressor less. Off, or 20 to 500 Hz.",
+            legendsAt(ParameterIDs::sidechainHighPass,
+                      { { sidechainHighPassOff, "OFF" }, { 50.0f, "50" }, { 100.0f, "100" }, { 200.0f, "200" }, { 500.0f, "500" } }),
+            11, "");
     addKnob(ParameterIDs::mix, "MIX  %", { right, keyTop + 40.0f },
             "Blend of the dry input and the compressed signal. 0% is the dry input.",
             legendsAt(ParameterIDs::mix, { { 0.0f, "0" }, { 50.0f, "50" }, { 100.0f, "100" } }), 11, "%");

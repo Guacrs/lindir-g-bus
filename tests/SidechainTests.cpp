@@ -107,14 +107,14 @@ TEST_CASE("External key with no sidechain bus falls back to the track")
 
 TEST_CASE("Sidechain high-pass keeps low end from driving the compressor")
 {
-    const auto reductionFor = [](float filterIndex)
+    const auto reductionFor = [](float filterHz)
     {
         LindirGBusAudioProcessor processor;
         testing::prepare(processor, 2, rate, block);
         compressHard(processor);
         testing::setParameter(processor, ids::attack, 5.0f); // 30 ms, so ripple averages out
         testing::setParameter(processor, ids::release, 3.0f); // 1.2 s
-        testing::setParameter(processor, ids::sidechainFilter, filterIndex);
+        testing::setParameter(processor, ids::sidechainHighPass, filterHz);
 
         juce::AudioBuffer<float> buffer(2, 96000);
 
@@ -129,8 +129,8 @@ TEST_CASE("Sidechain high-pass keeps low end from driving the compressor")
         return processor.getGainReductionDb();
     };
 
-    const float off = reductionFor(0.0f);
-    const float at250 = reductionFor(4.0f);
+    const float off = reductionFor(lindirg::sidechainHighPassOff);
+    const float at250 = reductionFor(250.0f);
     INFO("40 Hz at 0 dBFS: off " << off << " dB, 250 Hz HPF " << at250 << " dB");
     CHECK(off > 12.0f);
     CHECK(at250 < 1.0f);

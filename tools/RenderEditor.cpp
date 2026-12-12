@@ -40,7 +40,7 @@ int main(int argc, char* argv[])
     setParameter(processor, lindirg::ParameterIDs::ratio, 1.0f);  // 4:1
     setParameter(processor, lindirg::ParameterIDs::attack, 5.0f); // 30 ms
     setParameter(processor, lindirg::ParameterIDs::makeup, 3.0f);
-    setParameter(processor, lindirg::ParameterIDs::sidechainFilter, 2.0f); // 90 Hz
+    setParameter(processor, lindirg::ParameterIDs::sidechainHighPass, 90.0f);
 
     juce::AudioProcessor::BusesLayout layout;
     layout.inputBuses.add(juce::AudioChannelSet::stereo());
