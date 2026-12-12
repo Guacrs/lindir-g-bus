@@ -4,9 +4,14 @@
 #pragma once
 
 #include "DSP/BusCompressor.h"
+#include "DSP/DryDelay.h"
 #include "State/PluginState.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_dsp/juce_dsp.h>
+
+#include <array>
+#include <memory>
 
 namespace lindirg
 {
@@ -60,14 +65,27 @@ public:
     float takeGainReductionPeakDb() noexcept { return compressor.takePeakReductionDb(); }
     float getFadeLevelDb() const noexcept { return compressor.fadeLevelDb(); }
 
+    // Oversampling in use now: 0 off, 1 2x, 2 4x. A change of the parameter
+    // takes effect after a 5 ms fade out, and the audio fades back in.
+    int getActiveOversampling() const noexcept { return activeOversampling; }
+    // Latency the host is told for a setting, in samples at the host rate.
+    int latencyForOversampling(int index) const noexcept;
+
 private:
     CompressorSettings settingsFromState() const noexcept;
     // Crossfade dry and compressed audio. Uses the buffer prepared in
     // prepareToPlay, and smaller stack chunks if a block is still larger.
     // Does not allocate.
     void crossfadeBypass(juce::AudioBuffer<float>& main, const juce::AudioBuffer<float>* sidechain);
+    // The compressor, at the host rate or oversampled. Does not allocate.
+    void runWet(juce::AudioBuffer<float>& main, const juce::AudioBuffer<float>* sidechain) noexcept;
+    // Starts and finishes a change of oversampling, on the audio thread.
+    void updateOversampling() noexcept;
+    void applyOversampling(int index) noexcept;
+    static int factorFor(int index) noexcept { return 1 << index; }
 
     static constexpr double bypassFadeSeconds = 0.01;
+    static constexpr double oversamplingFadeSeconds = 0.005;
 
     PluginState state;
     BusCompressor compressor;
@@ -80,6 +98,17 @@ private:
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> inAmount { 1.0f };
     juce::AudioBuffer<float> dry;
     bool wasBypassed = false;
+
+    // [0] is 2x, [1] is 4x. Main and key have their own, so an external key
+    // is oversampled with the same filters and stays aligned.
+    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 2> mainOversampler;
+    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 2> keyOversampler;
+    int oversamplerCapacity = 0;
+    int activeOversampling = 0;
+    double hostRate = 48000.0;
+    int hostBlock = 512;
+    DryDelay dryDelay;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> switchGain { 1.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LindirGBusAudioProcessor)
 };

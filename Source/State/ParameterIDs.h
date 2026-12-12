@@ -22,12 +22,19 @@ inline constexpr const char* bypass = "bypass";
 inline constexpr const char* model = "model";
 inline constexpr const char* autoFade = "autoFade";
 inline constexpr const char* fadeRate = "fadeRate";
+// v0.2.4
+inline constexpr const char* oversampling = "oversampling";
 } // namespace ParameterIDs
 
 // Engine. A session without the model parameter was saved by v0.1 and opens
 // on the v0.1 engine so it sounds the same.
 inline constexpr const char* modelNames[] = { "Console", "v0.1" };
 inline constexpr int modelCount = 2;
+
+// Oversampling of the detector and gain stage. Off is the default and adds
+// no latency, so older sessions sound and line up as they did.
+inline constexpr const char* oversamplingNames[] = { "Off", "2x", "4x" };
+inline constexpr int oversamplingCount = 3;
 
 inline constexpr float fadeRateMin = 1.0f;
 inline constexpr float fadeRateMax = 60.0f;
@@ -70,5 +77,5 @@ inline constexpr float makeupMin = -10.0f;
 inline constexpr float makeupMax = 20.0f;
 
 // Session tree property. Bumped whenever a later stage changes what a session holds.
-inline constexpr int schemaVersion = 2;
+inline constexpr int schemaVersion = 3;
 } // namespace lindirg

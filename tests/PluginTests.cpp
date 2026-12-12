@@ -312,7 +312,7 @@ TEST_CASE("Fast automation of every parameter stays finite and bounded")
     juce::AudioBuffer<float> buffer(2, 64);
     const char* parameterIds[] = { ids::threshold, ids::ratio, ids::attack, ids::release, ids::makeup,
                                    ids::mix, ids::sidechainFilter, ids::sidechainSource, ids::model,
-                                   ids::fadeRate };
+                                   ids::fadeRate, ids::oversampling };
 
     for (int index = 0; index < 4000; ++index)
     {

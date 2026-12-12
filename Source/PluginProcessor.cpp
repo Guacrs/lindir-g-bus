@@ -16,6 +16,24 @@ LindirGBusAudioProcessor::LindirGBusAudioProcessor()
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       state(*this)
 {
+    // Linear-phase half-band filters, so the delayed dry path lines up with
+    // the wet one sample for sample. Integer latency keeps that delay whole.
+    for (size_t index = 0; index < mainOversampler.size(); ++index)
+    {
+        const auto stages = index + 1;
+        mainOversampler[index] = std::make_unique<juce::dsp::Oversampling<float>>(
+            2, stages, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true);
+        keyOversampler[index] = std::make_unique<juce::dsp::Oversampling<float>>(
+            2, stages, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true);
+    }
+}
+
+int LindirGBusAudioProcessor::latencyForOversampling(int index) const noexcept
+{
+    if (index <= 0 || index > static_cast<int>(mainOversampler.size()))
+        return 0;
+
+    return juce::roundToInt(mainOversampler[static_cast<size_t>(index - 1)]->getLatencyInSamples());
 }
 
 CompressorSettings LindirGBusAudioProcessor::settingsFromState() const noexcept
@@ -39,17 +57,25 @@ CompressorSettings LindirGBusAudioProcessor::settingsFromState() const noexcept
 void LindirGBusAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     // A second prepare (a buffer-size change) keeps the detectors, the fade,
-    // the make-up ramps, and the bypass crossfade where they are.
+    // the make-up ramps, the bypass crossfade, and the oversampling in use.
     const bool first = ! compressor.isPrepared();
+    hostRate = sampleRate > 0.0 ? sampleRate : 48000.0;
+    hostBlock = std::max(1, samplesPerBlock);
+
+    if (first)
+        activeOversampling = state.getOversamplingIndex();
+
     compressor.setSettings(settingsFromState(), first);
-    compressor.prepare(sampleRate, samplesPerBlock);
+    compressor.prepare(hostRate * factorFor(activeOversampling), hostBlock * factorFor(activeOversampling));
 
     if (first)
     {
         const bool bypassed = state.isBypassed();
-        inAmount.reset(sampleRate, bypassFadeSeconds);
+        inAmount.reset(hostRate, bypassFadeSeconds);
         inAmount.setCurrentAndTargetValue(bypassed ? 0.0f : 1.0f);
         wasBypassed = bypassed;
+        switchGain.reset(hostRate, oversamplingFadeSeconds);
+        switchGain.setCurrentAndTargetValue(1.0f);
     }
     else
     {
@@ -57,9 +83,15 @@ void LindirGBusAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBl
         // back so a buffer-size change does not finish the bypass early.
         const float current = inAmount.getCurrentValue();
         const float target = inAmount.getTargetValue();
-        inAmount.reset(sampleRate, bypassFadeSeconds);
+        inAmount.reset(hostRate, bypassFadeSeconds);
         inAmount.setCurrentAndTargetValue(current);
         inAmount.setTargetValue(target);
+
+        const float switchNow = switchGain.getCurrentValue();
+        const float switchTarget = switchGain.getTargetValue();
+        switchGain.reset(hostRate, oversamplingFadeSeconds);
+        switchGain.setCurrentAndTargetValue(switchNow);
+        switchGain.setTargetValue(switchTarget);
     }
 
     // Sized here, on the calling thread. processBlock only reads this storage.
@@ -67,7 +99,37 @@ void LindirGBusAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBl
     if (dry.getNumChannels() < 2 || dry.getNumSamples() < drySamples)
         dry.setSize(2, drySamples, false, false, true);
 
-    setLatencySamples(0);
+    if (oversamplerCapacity < drySamples)
+    {
+        for (size_t index = 0; index < mainOversampler.size(); ++index)
+        {
+            mainOversampler[index]->initProcessing(static_cast<size_t>(drySamples));
+            keyOversampler[index]->initProcessing(static_cast<size_t>(drySamples));
+        }
+
+        oversamplerCapacity = drySamples;
+    }
+    else if (first)
+    {
+        for (size_t index = 0; index < mainOversampler.size(); ++index)
+        {
+            mainOversampler[index]->reset();
+            keyOversampler[index]->reset();
+        }
+    }
+
+    if (first)
+    {
+        int longest = 0;
+
+        for (int index = 0; index < oversamplingCount; ++index)
+            longest = std::max(longest, latencyForOversampling(index));
+
+        dryDelay.prepare(longest);
+        dryDelay.setDelay(latencyForOversampling(activeOversampling));
+    }
+
+    setLatencySamples(latencyForOversampling(activeOversampling));
 }
 
 void LindirGBusAudioProcessor::releaseResources() {}
@@ -123,6 +185,7 @@ void LindirGBusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     // Settings change only here, on the audio thread. A session just loaded
     // jumps straight to its values; anything else ramps.
     compressor.setSettings(settingsFromState(), snapPending.exchange(false));
+    updateOversampling();
 
     const bool bypassed = state.isBypassed();
 
@@ -133,23 +196,133 @@ void LindirGBusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     }
 
     // Fully bypassed and settled: the compressor is out, and the buffer
-    // leaves exactly as it came in unless the auto-fade is moving. The fade
-    // is the console's fader, not part of the compressor, so it keeps
-    // running. The detectors restart from rest when the compressor comes back.
+    // leaves exactly as it came in unless the auto-fade is moving. With
+    // oversampling on, the input is delayed by the reported latency so the
+    // track stays in time. The fade is the console's fader, not part of the
+    // compressor, so it keeps running. The detectors restart from rest when
+    // the compressor comes back.
     if (! inAmount.isSmoothing() && inAmount.getTargetValue() <= 0.0f)
     {
         compressor.reset();
-        compressor.applyFade(main);
+        dryDelay.process(main.getArrayOfWritePointers(), main.getNumChannels(), numSamples);
+    }
+    else
+    {
+        juce::AudioBuffer<float> sidechain;
+
+        if (state.getSidechainSource() == SidechainSource::external && isSidechainConnected())
+            sidechain = getBusBuffer(buffer, true, 1);
+
+        crossfadeBypass(main, sidechain.getNumChannels() > 0 ? &sidechain : nullptr);
+    }
+
+    compressor.applyFade(main);
+
+    // The short fade around a change of oversampling. Untouched at unity.
+    if (switchGain.isSmoothing() || switchGain.getTargetValue() < 1.0f)
+    {
+        float* const* data = main.getArrayOfWritePointers();
+
+        for (int sample = 0; sample < numSamples; ++sample)
+        {
+            const float gain = switchGain.getNextValue();
+
+            for (int channel = 0; channel < main.getNumChannels(); ++channel)
+                data[channel][sample] *= gain;
+        }
+    }
+}
+
+void LindirGBusAudioProcessor::updateOversampling() noexcept
+{
+    const int wanted = state.getOversamplingIndex();
+
+    // Faded out: change now, then fade back in.
+    if (switchGain.getTargetValue() <= 0.0f && ! switchGain.isSmoothing())
+    {
+        if (wanted != activeOversampling)
+            applyOversampling(wanted);
+
+        switchGain.setTargetValue(1.0f);
         return;
     }
 
-    juce::AudioBuffer<float> sidechain;
+    if (wanted != activeOversampling)
+        switchGain.setTargetValue(0.0f);
+    else if (switchGain.getTargetValue() < 1.0f)
+        switchGain.setTargetValue(1.0f); // changed back before the fade finished
+}
 
-    if (state.getSidechainSource() == SidechainSource::external && isSidechainConnected())
-        sidechain = getBusBuffer(buffer, true, 1);
+void LindirGBusAudioProcessor::applyOversampling(int index) noexcept
+{
+    activeOversampling = juce::jlimit(0, oversamplingCount - 1, index);
 
-    crossfadeBypass(main, sidechain.getNumChannels() > 0 ? &sidechain : nullptr);
-    compressor.applyFade(main);
+    // The detector charge and the ramps are in dB and carry across the rate
+    // change. The filters start clean; the audio is faded out while they do.
+    compressor.prepare(hostRate * factorFor(activeOversampling), hostBlock * factorFor(activeOversampling));
+
+    for (size_t stage = 0; stage < mainOversampler.size(); ++stage)
+    {
+        mainOversampler[stage]->reset();
+        keyOversampler[stage]->reset();
+    }
+
+    const int latency = latencyForOversampling(activeOversampling);
+    dryDelay.setDelay(latency);
+
+    // The AU wrapper passes this on to the host from the message thread.
+    if (latency != getLatencySamples())
+        setLatencySamples(latency);
+}
+
+void LindirGBusAudioProcessor::runWet(juce::AudioBuffer<float>& main, const juce::AudioBuffer<float>* sidechain) noexcept
+{
+    if (activeOversampling == 0 || oversamplerCapacity <= 0)
+    {
+        compressor.process(main, sidechain, false);
+        return;
+    }
+
+    auto& upMain = *mainOversampler[static_cast<size_t>(activeOversampling - 1)];
+    auto& upKey = *keyOversampler[static_cast<size_t>(activeOversampling - 1)];
+    const int channels = std::min(main.getNumChannels(), 2);
+    const int numSamples = main.getNumSamples();
+    juce::dsp::AudioBlock<float> whole(main.getArrayOfWritePointers(), static_cast<size_t>(channels),
+                                       static_cast<size_t>(numSamples));
+
+    for (int offset = 0; offset < numSamples; offset += oversamplerCapacity)
+    {
+        const int count = std::min(oversamplerCapacity, numSamples - offset);
+        auto block = whole.getSubBlock(static_cast<size_t>(offset), static_cast<size_t>(count));
+        auto high = upMain.processSamplesUp(block);
+        float* highPointers[2] {};
+
+        for (int channel = 0; channel < channels; ++channel)
+            highPointers[channel] = high.getChannelPointer(static_cast<size_t>(channel));
+
+        juce::AudioBuffer<float> highMain(highPointers, channels, static_cast<int>(high.getNumSamples()));
+        juce::AudioBuffer<float> highKeyBuffer;
+        const juce::AudioBuffer<float>* highKey = nullptr;
+
+        if (sidechain != nullptr && sidechain->getNumChannels() > 0 && sidechain->getNumSamples() >= offset + count)
+        {
+            const int keyChannels = std::min(sidechain->getNumChannels(), 2);
+            juce::dsp::AudioBlock<const float> keyBlock(sidechain->getArrayOfReadPointers(),
+                                                        static_cast<size_t>(keyChannels),
+                                                        static_cast<size_t>(offset), static_cast<size_t>(count));
+            auto keyHigh = upKey.processSamplesUp(keyBlock);
+            float* keyPointers[2] {};
+
+            for (int channel = 0; channel < keyChannels; ++channel)
+                keyPointers[channel] = keyHigh.getChannelPointer(static_cast<size_t>(channel));
+
+            highKeyBuffer = juce::AudioBuffer<float>(keyPointers, keyChannels, static_cast<int>(keyHigh.getNumSamples()));
+            highKey = &highKeyBuffer;
+        }
+
+        compressor.process(highMain, highKey, false);
+        upMain.processSamplesDown(block);
+    }
 }
 
 void LindirGBusAudioProcessor::crossfadeBypass(juce::AudioBuffer<float>& main,
@@ -163,7 +336,9 @@ void LindirGBusAudioProcessor::crossfadeBypass(juce::AudioBuffer<float>& main,
 
     if (! inAmount.isSmoothing())
     {
-        compressor.process(main, sidechain, false);
+        // Keep the delayed dry path current for the next bypass.
+        dryDelay.push(main.getArrayOfReadPointers(), channels, numSamples);
+        runWet(main, sidechain);
         return;
     }
 
@@ -185,11 +360,16 @@ void LindirGBusAudioProcessor::crossfadeBypass(juce::AudioBuffer<float>& main,
         {
             for (int channel = 0; channel < blendChannels; ++channel)
                 dry.copyFrom(channel, 0, main, channel, offset, count);
+
+            dryDelay.process(dry.getArrayOfWritePointers(), blendChannels, count);
         }
         else
         {
             for (int channel = 0; channel < blendChannels; ++channel)
                 saved[channel] = mainPtrs[channel][offset];
+
+            float* savedPointers[2] { &saved[0], &saved[1] };
+            dryDelay.process(savedPointers, blendChannels, 1);
         }
 
         juce::AudioBuffer<float> mainChunk(mainPtrs, channels, offset, count);
@@ -204,7 +384,7 @@ void LindirGBusAudioProcessor::crossfadeBypass(juce::AudioBuffer<float>& main,
             key = &keyChunk;
         }
 
-        compressor.process(mainChunk, key, false);
+        runWet(mainChunk, key);
 
         for (int sample = 0; sample < count; ++sample)
         {
