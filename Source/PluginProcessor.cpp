@@ -83,6 +83,8 @@ void LindirGBusAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBl
         activeOversampling = state.getOversamplingIndex();
 
     compressor.setSettings(settingsFromState(), first);
+    noise.prepare(hostRate);
+    noise.setEnabled(state.isNoiseOn(), first);
     compressor.prepare(hostRate * factorFor(activeOversampling), hostBlock * factorFor(activeOversampling));
 
     if (first)
@@ -154,6 +156,7 @@ void LindirGBusAudioProcessor::releaseResources() {}
 void LindirGBusAudioProcessor::reset()
 {
     compressor.reset();
+    noise.reset();
 }
 
 bool LindirGBusAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
@@ -209,7 +212,9 @@ void LindirGBusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
 
     // Settings change only here, on the audio thread. A session just loaded
     // jumps straight to its values; anything else ramps.
-    compressor.setSettings(settingsFromState(), snapPending.exchange(false));
+    const bool snap = snapPending.exchange(false);
+    compressor.setSettings(settingsFromState(), snap);
+    noise.setEnabled(state.isNoiseOn(), snap);
     updateOversampling();
 
     const bool bypassed = state.isBypassed();
@@ -301,6 +306,16 @@ void LindirGBusAudioProcessor::applyOversampling(int index) noexcept
 }
 
 void LindirGBusAudioProcessor::runWet(juce::AudioBuffer<float>& main, const juce::AudioBuffer<float>* sidechain) noexcept
+{
+    runCompressor(main, sidechain);
+
+    // The noise floor joins at the host rate, after the compressor and the
+    // oversampling, so its level does not depend on either.
+    noise.process(main);
+}
+
+void LindirGBusAudioProcessor::runCompressor(juce::AudioBuffer<float>& main,
+                                             const juce::AudioBuffer<float>* sidechain) noexcept
 {
     if (activeOversampling == 0 || oversamplerCapacity <= 0)
     {

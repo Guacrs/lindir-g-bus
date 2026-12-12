@@ -41,6 +41,7 @@ public:
     juce::Button& getInButton() noexcept { return inButton; }
     juce::Button& getParallelButton() noexcept { return parallel; }
     juce::Button& getExtendedButton() noexcept { return extendedButton; }
+    juce::Button& getNoiseButton() noexcept { return noiseButton; }
     juce::Button& getUndoButton() noexcept { return undoButton; }
     juce::Button& getRedoButton() noexcept { return redoButton; }
     juce::Button& getCompareButton() noexcept { return compareButton; }
@@ -104,11 +105,13 @@ private:
     juce::TextButton legacy { "V0.1" };
     juce::TextButton parallel { "PAR" };
     juce::TextButton extendedButton { "EXT" };
+    juce::TextButton noiseButton { "NOISE" };
     std::unique_ptr<juce::ParameterAttachment> inAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> keyAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> fadeAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> legacyAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> parallelAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> noiseAttachment;
     std::unique_ptr<juce::ParameterAttachment> extendedAttachment;
     BarButton undoButton { "UNDO" };
     BarButton redoButton { "REDO" };
