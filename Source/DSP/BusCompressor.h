@@ -120,6 +120,20 @@ enum class Engine
     feedForward
 };
 
+// How a stereo key drives the gain. Linked is the console's dominant link:
+// the louder channel sets one gain for both. Summed hears (L + R) / 2 and
+// sets one gain. Dual mono gives each channel its own detector and gain.
+// Mid/Side detects and reduces (L + R) / 2 and (L - R) / 2 separately and
+// decodes back to left and right. With a mono main or key, every mode acts
+// as Linked.
+enum class StereoMode
+{
+    linked = 0,
+    summed,
+    dualMono,
+    midSide
+};
+
 struct CompressorSettings
 {
     Engine engine = Engine::console;
@@ -138,6 +152,7 @@ struct CompressorSettings
     float outputTrimDb = 0.0f;
     bool parallelMix = false; // dry stays at full level and Mix adds the compressed signal
     float rangeDb = 0.0f; // caps the applied reduction; 0 is no cap
+    StereoMode stereoMode = StereoMode::linked;
 };
 
 // The bus compressor. Stereo linked: the larger of the two key channels sets
@@ -162,6 +177,13 @@ struct CompressorSettings
 // Make-up applies to the compressed signal, Mix blends that against the
 // untouched input (or, in Parallel, adds it to the input at full level), the
 // output trim follows, and then the auto-fade. No lookahead, no latency.
+//
+// The stereo mode picks what each detector hears and how its gain reaches
+// the two channels (see StereoMode). Each mode has up to two detector lanes,
+// each a full console and v0.1 detector. Changing the mode starts the new
+// lanes from the state of the first old one and crossfades the 2x2 gain
+// matrix from the old mode's to the new one's over 20 ms, with the old
+// lanes still running, so the switch does not click.
 //
 // Range, when set, caps the reduction the audio VCAs apply; the detector's
 // loop runs as before, so the gain holds at the cap and lets go as usual. It
@@ -208,22 +230,53 @@ public:
     float takePeakReductionDb() noexcept { return peakSinceRead.exchange(0.0f, std::memory_order_relaxed); }
     float currentReductionDb() const noexcept;
     float fadeLevelDb() const noexcept { return fadeDb.load(std::memory_order_relaxed); }
-    const TimingNetwork& network() const noexcept { return timing; }
+    const TimingNetwork& network() const noexcept { return lanes[0].timing; }
+    // Applied reduction of the second detector lane (right, or side), for tests.
+    float secondLaneReductionDb() const noexcept { return lanes[1].applied; }
     bool isPrepared() const noexcept { return prepared; }
 
 private:
+    // One detector: the console loop and the v0.1 ballistics, with the
+    // reduction the audio VCAs see.
+    struct Lane
+    {
+        Ballistics ballistics;
+        TimingNetwork timing;
+        float audioReduction = 0.0f;
+        float consoleReduction = 0.0f;
+        float feedForwardReduction = 0.0f;
+        float applied = 0.0f; // after the model blend and Range
+
+        void reset() noexcept;
+        float process(float level, float threshold, float weight, float range, const ConsoleCurve& curve,
+                      float ratio, float vcaPoleCoef) noexcept;
+    };
+
+    // The gain for each channel: a 2x2 matrix (diagonal unless Mid/Side is
+    // in play), and the reduction each channel's VCA colour should follow.
+    struct Gains
+    {
+        float a00 = 1.0f, a01 = 0.0f, a10 = 0.0f, a11 = 1.0f;
+        float reduction0 = 0.0f, reduction1 = 0.0f;
+    };
+
+    static Gains gainsFor(StereoMode mode, const Lane (&lanes)[2], bool twoLanes) noexcept;
+    static void runLanes(StereoMode mode, Lane (&lanes)[2], bool twoLanes, const float* filtered, int keyChannels,
+                         float threshold, float weight, float range, const ConsoleCurve& curve, float ratio,
+                         float vcaPoleCoef) noexcept;
+
     CompressorSettings current;
     ConsoleCurve curve;
     SidechainHighPass highPass;
-    Ballistics ballistics;
-    TimingNetwork timing;
+    Lane lanes[2];
+    Lane fadingLanes[2]; // the previous mode's lanes while the mode crossfades
+    StereoMode fadingMode = StereoMode::linked;
+    bool modeFading = false;
     AutoFade fade;
     double rate = 48000.0;
     bool prepared = false;
     float vcaPoleCoef = 1.0f;
-    float audioReduction = 0.0f;
-    float consoleReduction = 0.0f;
-    float feedForwardReduction = 0.0f;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> modeBlend { 1.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> makeupLinear { 1.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> mixAmount { 1.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> thresholdRamp { -10.0f };

@@ -56,6 +56,7 @@ CompressorSettings LindirGBusAudioProcessor::settingsFromState() const noexcept
     settings.headroomDb = state.getHeadroomDb();
     settings.outputTrimDb = state.getOutputTrimDb();
     settings.parallelMix = state.isParallelMix();
+    settings.stereoMode = static_cast<StereoMode>(state.getStereoModeIndex());
 
     // Extended swaps in its own ratio, attack, and release, and turns Range on.
     if (state.isExtended())
