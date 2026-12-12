@@ -38,6 +38,8 @@ public:
     int getOversamplingIndex() const noexcept; // 0 off, 1 2x, 2 4x
     int getHeadroomIndex() const noexcept; // 0 clean
     float getHeadroomDb() const noexcept; // 0 when clean
+    float getOutputTrimDb() const noexcept;
+    bool isParallelMix() const noexcept;
 
     juce::ValueTree copyState();
     void replaceState(const juce::ValueTree& state);
@@ -61,6 +63,8 @@ private:
     std::atomic<float>* oversampling = nullptr;
     std::atomic<float>* headroom = nullptr;
     std::atomic<float>* sidechainHighPass = nullptr;
+    std::atomic<float>* outputTrim = nullptr;
+    std::atomic<float>* mixMode = nullptr;
 };
 
 } // namespace lindirg

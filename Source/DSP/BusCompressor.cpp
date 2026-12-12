@@ -204,7 +204,11 @@ void BusCompressor::prepare(double sampleRate, int samplesPerBlock)
         const float colourNow = colourAmount.getCurrentValue();
         const float colourTarget = colourAmount.getTargetValue();
         const float ceilingNow = colourCeiling.getCurrentValue();
+        const float trimNow = trimLinear.getCurrentValue();
+        const float parallelNow = parallelAmount.getCurrentValue();
         makeupLinear.reset(rate, rampSeconds);
+        trimLinear.reset(rate, rampSeconds);
+        parallelAmount.reset(rate, rampSeconds);
         colourAmount.reset(rate, rampSeconds);
         colourCeiling.reset(rate, rampSeconds);
         mixAmount.reset(rate, rampSeconds);
@@ -220,6 +224,8 @@ void BusCompressor::prepare(double sampleRate, int samplesPerBlock)
             colourAmount.setCurrentAndTargetValue(colourNow);
             colourAmount.setTargetValue(colourTarget);
             colourCeiling.setCurrentAndTargetValue(ceilingNow);
+            trimLinear.setCurrentAndTargetValue(trimNow);
+            parallelAmount.setCurrentAndTargetValue(parallelNow);
         }
 
         dcBlocker.prepare(rate, ConsoleColour::dcBlockerHz);
@@ -267,6 +273,8 @@ void BusCompressor::setSettings(const CompressorSettings& settings, bool snap) n
     fade.setFadedOut(current.autoFadeOut, snap);
 
     const float makeupTarget = toGain(current.makeupDb);
+    const float trimTarget = toGain(current.outputTrimDb);
+    const float parallelTarget = current.parallelMix ? 1.0f : 0.0f;
     const float weightTarget = current.engine == Engine::console ? 1.0f : 0.0f;
     const bool coloured = current.headroomDb > 0.0f;
     const float colourTarget = coloured ? 1.0f : 0.0f;
@@ -296,6 +304,8 @@ void BusCompressor::setSettings(const CompressorSettings& settings, bool snap) n
     if (snap)
     {
         makeupLinear.setCurrentAndTargetValue(makeupTarget);
+        trimLinear.setCurrentAndTargetValue(trimTarget);
+        parallelAmount.setCurrentAndTargetValue(parallelTarget);
         mixAmount.setCurrentAndTargetValue(current.mix);
         thresholdRamp.setCurrentAndTargetValue(current.thresholdDb);
         consoleWeight.setCurrentAndTargetValue(weightTarget);
@@ -303,6 +313,8 @@ void BusCompressor::setSettings(const CompressorSettings& settings, bool snap) n
     else
     {
         makeupLinear.setTargetValue(makeupTarget);
+        trimLinear.setTargetValue(trimTarget);
+        parallelAmount.setTargetValue(parallelTarget);
         mixAmount.setTargetValue(current.mix);
         thresholdRamp.setTargetValue(current.thresholdDb);
         consoleWeight.setTargetValue(weightTarget);
@@ -406,7 +418,10 @@ void BusCompressor::process(juce::AudioBuffer<float>& main, const juce::AudioBuf
 
         const float makeup = makeupLinear.getNextValue();
         const float mix = mixAmount.getNextValue();
-        const float fadeGain = includeFade ? fade.next() : 1.0f;
+        // Blend keeps (1 - mix) of the dry input; Parallel keeps all of it.
+        // At Blend the added term is exactly 0, so unity stays bit-exact.
+        const float dry = (1.0f - mix) + parallelAmount.getNextValue() * mix;
+        const float outGain = (includeFade ? fade.next() : 1.0f) * trimLinear.getNextValue();
         const float vcaGain = toGain(-reduction);
         const float wetGain = vcaGain * makeup;
 
@@ -426,13 +441,13 @@ void BusCompressor::process(juce::AudioBuffer<float>& main, const juce::AudioBuf
 
                 const float plain = in * wetGain;
                 const float coloured = plain + amount * (wet - plain);
-                data[channel][sample] = ((1.0f - mix) * in + mix * coloured) * fadeGain;
+                data[channel][sample] = (dry * in + mix * coloured) * outGain;
             }
 
             continue;
         }
 
-        const float gain = ((1.0f - mix) + mix * wetGain) * fadeGain;
+        const float gain = (dry + mix * wetGain) * outGain;
 
         // Unity stays bit-exact: no multiply when nothing changes the level.
         if (juce::exactlyEqual(gain, 1.0f))

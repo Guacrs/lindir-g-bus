@@ -38,6 +38,8 @@ PluginState::PluginState(juce::AudioProcessor& processor)
     oversampling = apvts.getRawParameterValue(ParameterIDs::oversampling);
     headroom = apvts.getRawParameterValue(ParameterIDs::headroom);
     sidechainHighPass = apvts.getRawParameterValue(ParameterIDs::sidechainHighPass);
+    outputTrim = apvts.getRawParameterValue(ParameterIDs::outputTrim);
+    mixMode = apvts.getRawParameterValue(ParameterIDs::mixMode);
 
     apvts.state.setProperty("schemaVersion", schemaVersion, nullptr);
 }
@@ -161,6 +163,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
                                                                  trimmed.getFloatValue());
                                          })));
 
+    // v0.3.1, appended.
+    parameters.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { ParameterIDs::outputTrim, 6 },
+        "Output Trim",
+        juce::NormalisableRange<float> { outputTrimMin, outputTrimMax, 0.1f },
+        0.0f,
+        juce::AudioParameterFloatAttributes().withLabel("dB")));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { ParameterIDs::mixMode, 6 },
+        "Mix Mode",
+        names(mixModeNames, mixModeCount),
+        0));
+
     return { parameters.begin(), parameters.end() };
 }
 
@@ -213,6 +229,8 @@ float PluginState::getFadeRateSeconds() const noexcept { return fadeRate->load(s
 int PluginState::getOversamplingIndex() const noexcept { return choiceIndex(oversampling, oversamplingCount); }
 int PluginState::getHeadroomIndex() const noexcept { return choiceIndex(headroom, headroomCount); }
 float PluginState::getHeadroomDb() const noexcept { return headroomDb[getHeadroomIndex()]; }
+float PluginState::getOutputTrimDb() const noexcept { return toTenthDb(outputTrim->load(std::memory_order_relaxed)); }
+bool PluginState::isParallelMix() const noexcept { return choiceIndex(mixMode, mixModeCount) == 1; }
 
 juce::ValueTree PluginState::copyState()
 {
