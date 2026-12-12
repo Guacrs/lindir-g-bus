@@ -76,6 +76,11 @@ public:
     void loadDefaultState();
     juce::String getPresetName() const;
 
+    // Turns Extended on or off from the editor. Turning it on first moves the
+    // extended ratio, attack, and release to the console's current positions,
+    // so the sound does not change until a knob moves. Message thread only.
+    void setExtended(bool on);
+
     // Whether the host transport was running in the last block, so undo can
     // tell automation from the user's own edits.
     bool isHostPlaying() const noexcept { return hostPlaying.load(std::memory_order_relaxed); }

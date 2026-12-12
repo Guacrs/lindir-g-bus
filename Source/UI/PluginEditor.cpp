@@ -95,6 +95,21 @@ PluginEditor::PluginEditor(LindirGBusAudioProcessor& owner)
     addKnob(ParameterIDs::ratio, "RATIO", { left, compressorTop + 270.0f },
             "2:1, 4:1, or 10:1. Lower ratios lower the effective threshold and soften the knee, so loudness stays similar.",
             { { 0.0f, "2" }, { 0.5f, "4" }, { 1.0f, "10" } }, 3);
+    // Extended: its own ratio, attack, and release knobs in the same places,
+    // shown instead of the console's while EXT is lit, and Range.
+    addKnob(ParameterIDs::extendedAttack, "ATTACK  ms", { left, compressorTop + 162.0f },
+            "Extended attack: the console's six times and 20 ms.",
+            { { 0.0f, ".1" }, { 1.0f / 6.0f, ".3" }, { 2.0f / 6.0f, "1" }, { 3.0f / 6.0f, "3" }, { 4.0f / 6.0f, "10" }, { 5.0f / 6.0f, "20" }, { 1.0f, "30" } }, 7);
+    addKnob(ParameterIDs::extendedRelease, "RELEASE  s", { right, compressorTop + 162.0f },
+            "Extended release: the console's four times, 0.4 s and 0.8 s, and Auto.",
+            { { 0.0f, ".1" }, { 1.0f / 6.0f, ".3" }, { 3.0f / 6.0f, ".6" }, { 5.0f / 6.0f, "1.2" }, { 1.0f, "AUTO" } }, 7);
+    addKnob(ParameterIDs::extendedRatio, "RATIO", { left - 20.0f, compressorTop + 270.0f },
+            "Extended ratio: 1.5:1, 2:1, 3:1, 4:1, 10:1, 20:1, and Limit (50:1). The extra ratios are not measured on a console; their threshold and knee follow the measured ones.",
+            { { 0.0f, "1.5" }, { 1.0f / 6.0f, "2" }, { 2.0f / 6.0f, "3" }, { 3.0f / 6.0f, "4" }, { 4.0f / 6.0f, "10" }, { 5.0f / 6.0f, "20" }, { 1.0f, "LIM" } }, 7);
+    addKnob(ParameterIDs::range, "RANGE  dB", { centreColumn - 6.0f, compressorTop + 270.0f },
+            "Most reduction the compressor applies, 1 to 20 dB. At the top, Off.",
+            legendsAt(ParameterIDs::range, { { 1.0f, "1" }, { 10.0f, "10" }, { 20.0f, "20" }, { lindirg::rangeOff, "OFF" } }), 11, "");
+
     addKnob(ParameterIDs::sidechainHighPass, "SC HPF  Hz", { left, keyTop + 40.0f },
             "High-pass on the detector only, so low end drives the compressor less. Off, or 20 to 500 Hz.",
             legendsAt(ParameterIDs::sidechainHighPass,
@@ -144,6 +159,15 @@ PluginEditor::PluginEditor(LindirGBusAudioProcessor& owner)
     addAndMakeVisible(autoFade);
     fadeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
         processor.getState().apvts, ParameterIDs::autoFade, autoFade);
+
+    extendedButton.getProperties().set(KnobLook::lampProperty, "ffd8d8d8");
+    extendedButton.setTooltip("Lit: Extended. Ratio, Attack, and Release gain the positions SSL added in later versions, and Range caps the reduction. Off: the console's switches.");
+    addAndMakeVisible(extendedButton);
+    extendedAttachment = std::make_unique<juce::ParameterAttachment>(
+        *processor.getState().apvts.getParameter(ParameterIDs::extended),
+        [this](float value) { showExtended(value >= 0.5f); });
+    extendedButton.onClick = [this] { processor.setExtended(! processor.getState().isExtended()); };
+    extendedAttachment->sendInitialUpdate();
 
     parallel.getProperties().set(KnobLook::lampProperty, "ffd8d8d8");
     parallel.setClickingTogglesState(true);
@@ -382,7 +406,8 @@ void PluginEditor::paint(juce::Graphics& g)
     paintSection(g, analogFrame, "ANALOG", scale);
 
     for (const auto& knob : knobs)
-        paintKnobScale(g, knob, scale);
+        if (knob.slider->isVisible())
+            paintKnobScale(g, knob, scale);
 
     // Legends under the small switches.
     g.setFont(juce::Font(9.5f * scale, juce::Font::bold));
@@ -395,6 +420,7 @@ void PluginEditor::paint(juce::Graphics& g)
     };
     legendUnder(legacy, "MODEL");
     legendUnder(parallel, "MIX MODE");
+    legendUnder(extendedButton, "EXTENDED");
 
     // Sidechain status dot under EXT KEY.
     const auto key = externalKey.getBounds().toFloat();
@@ -429,6 +455,7 @@ void PluginEditor::resized()
     externalKey.setBounds(scaled(juce::Rectangle<float>(34.0f, 34.0f).withCentre({ centreColumn, keyTop + 34.0f })));
     autoFade.setBounds(scaled(juce::Rectangle<float>(50.0f, 50.0f).withCentre({ rightColumn, fadeTop + 40.0f })));
     legacy.setBounds(scaled(juce::Rectangle<float>(28.0f, 28.0f).withCentre({ centreColumn, fadeTop + 32.0f })));
+    extendedButton.setBounds(scaled(juce::Rectangle<float>(26.0f, 26.0f).withCentre({ centreColumn, compressorTop + 150.0f })));
     parallel.setBounds(scaled(juce::Rectangle<float>(28.0f, 28.0f).withCentre({ centreColumn, outputTop + 32.0f })));
 
     // The bar: undo and redo, the A/B pair, then presets in what is left.
@@ -444,6 +471,26 @@ void PluginEditor::resized()
     place(compareCopyButton, 40.0f, 12.0f);
     place(presetButton, 334.0f - x, 0.0f);
     texture = {};
+}
+
+void PluginEditor::showExtended(bool on)
+{
+    extendedButton.setToggleState(on, juce::dontSendNotification);
+
+    for (auto& knob : knobs)
+    {
+        const bool console = knob.parameterId == ParameterIDs::ratio || knob.parameterId == ParameterIDs::attack
+                             || knob.parameterId == ParameterIDs::release;
+        const bool extra = knob.parameterId == ParameterIDs::extendedRatio || knob.parameterId == ParameterIDs::extendedAttack
+                           || knob.parameterId == ParameterIDs::extendedRelease || knob.parameterId == ParameterIDs::range;
+
+        if (console)
+            knob.slider->setVisible(! on);
+        else if (extra)
+            knob.slider->setVisible(on);
+    }
+
+    repaint();
 }
 
 void PluginEditor::refreshBar()

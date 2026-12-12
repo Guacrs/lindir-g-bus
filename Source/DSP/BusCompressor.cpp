@@ -206,6 +206,8 @@ void BusCompressor::prepare(double sampleRate, int samplesPerBlock)
         const float ceilingNow = colourCeiling.getCurrentValue();
         const float trimNow = trimLinear.getCurrentValue();
         const float parallelNow = parallelAmount.getCurrentValue();
+        const float rangeNow = rangeLimit.getCurrentValue();
+        rangeLimit.reset(rate, rampSeconds);
         makeupLinear.reset(rate, rampSeconds);
         trimLinear.reset(rate, rampSeconds);
         parallelAmount.reset(rate, rampSeconds);
@@ -226,6 +228,7 @@ void BusCompressor::prepare(double sampleRate, int samplesPerBlock)
             colourCeiling.setCurrentAndTargetValue(ceilingNow);
             trimLinear.setCurrentAndTargetValue(trimNow);
             parallelAmount.setCurrentAndTargetValue(parallelNow);
+            rangeLimit.setCurrentAndTargetValue(rangeNow);
         }
 
         dcBlocker.prepare(rate, ConsoleColour::dcBlockerHz);
@@ -265,7 +268,7 @@ void BusCompressor::setSettings(const CompressorSettings& settings, bool snap) n
     current = settings;
     current.ratio = std::max(1.0f, settings.ratio);
     current.mix = juce::jlimit(0.0f, 1.0f, settings.mix);
-    curve = ConsoleCurve::forRatioIndex(settings.ratioIndex);
+    curve = ConsoleCurve::forRatio(current.ratio);
     highPass.setCutoff(current.sidechainFilterHz);
     ballistics.setTimes(current.attackMs, current.releaseSeconds, current.autoRelease);
     timing.setTimes(current.attackMs * 0.001f, current.releaseSeconds, current.autoRelease);
@@ -275,6 +278,7 @@ void BusCompressor::setSettings(const CompressorSettings& settings, bool snap) n
     const float makeupTarget = toGain(current.makeupDb);
     const float trimTarget = toGain(current.outputTrimDb);
     const float parallelTarget = current.parallelMix ? 1.0f : 0.0f;
+    const float rangeTarget = current.rangeDb > 0.0f ? current.rangeDb : rangeOffDb;
     const float weightTarget = current.engine == Engine::console ? 1.0f : 0.0f;
     const bool coloured = current.headroomDb > 0.0f;
     const float colourTarget = coloured ? 1.0f : 0.0f;
@@ -306,6 +310,7 @@ void BusCompressor::setSettings(const CompressorSettings& settings, bool snap) n
         makeupLinear.setCurrentAndTargetValue(makeupTarget);
         trimLinear.setCurrentAndTargetValue(trimTarget);
         parallelAmount.setCurrentAndTargetValue(parallelTarget);
+        rangeLimit.setCurrentAndTargetValue(rangeTarget);
         mixAmount.setCurrentAndTargetValue(current.mix);
         thresholdRamp.setCurrentAndTargetValue(current.thresholdDb);
         consoleWeight.setCurrentAndTargetValue(weightTarget);
@@ -315,6 +320,7 @@ void BusCompressor::setSettings(const CompressorSettings& settings, bool snap) n
         makeupLinear.setTargetValue(makeupTarget);
         trimLinear.setTargetValue(trimTarget);
         parallelAmount.setTargetValue(parallelTarget);
+        rangeLimit.setTargetValue(rangeTarget);
         mixAmount.setTargetValue(current.mix);
         thresholdRamp.setTargetValue(current.thresholdDb);
         consoleWeight.setTargetValue(weightTarget);
@@ -411,9 +417,10 @@ void BusCompressor::process(juce::AudioBuffer<float>& main, const juce::AudioBuf
         if (audioReduction < 1.0e-6f && consoleReduction <= 0.0f)
             audioReduction = 0.0f;
 
-        const float reduction = weight >= 1.0f   ? audioReduction
-                                : weight <= 0.0f ? feedForwardReduction
-                                                 : weight * audioReduction + (1.0f - weight) * feedForwardReduction;
+        const float blended = weight >= 1.0f   ? audioReduction
+                              : weight <= 0.0f ? feedForwardReduction
+                                               : weight * audioReduction + (1.0f - weight) * feedForwardReduction;
+        const float reduction = std::min(blended, rangeLimit.getNextValue());
         blockMax = std::max(blockMax, reduction);
 
         const float makeup = makeupLinear.getNextValue();

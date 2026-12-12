@@ -56,6 +56,17 @@ CompressorSettings LindirGBusAudioProcessor::settingsFromState() const noexcept
     settings.headroomDb = state.getHeadroomDb();
     settings.outputTrimDb = state.getOutputTrimDb();
     settings.parallelMix = state.isParallelMix();
+
+    // Extended swaps in its own ratio, attack, and release, and turns Range on.
+    if (state.isExtended())
+    {
+        settings.ratio = extendedRatioValues[state.getExtendedRatioIndex()];
+        settings.attackMs = extendedAttackMs[state.getExtendedAttackIndex()];
+        const int release = state.getExtendedReleaseIndex();
+        settings.autoRelease = release == extendedReleaseAutoIndex;
+        settings.releaseSeconds = settings.autoRelease ? Ballistics::autoFastRelease : extendedReleaseSeconds[release];
+        settings.rangeDb = state.getRangeDb();
+    }
     return settings;
 }
 
@@ -487,6 +498,29 @@ void LindirGBusAudioProcessor::loadDefaultState()
 juce::String LindirGBusAudioProcessor::getPresetName() const
 {
     return state.apvts.state.getProperty(presetNameProperty).toString();
+}
+
+void LindirGBusAudioProcessor::setExtended(bool on)
+{
+    auto& apvts = state.apvts;
+    const auto set = [&apvts](const char* id, float plainValue)
+    {
+        if (auto* parameter = apvts.getParameter(id))
+        {
+            parameter->beginChangeGesture();
+            parameter->setValueNotifyingHost(parameter->convertTo0to1(plainValue));
+            parameter->endChangeGesture();
+        }
+    };
+
+    if (on && ! state.isExtended())
+    {
+        set(ParameterIDs::extendedRatio, static_cast<float>(extendedRatioForConsole[state.getRatioIndex()]));
+        set(ParameterIDs::extendedAttack, static_cast<float>(extendedAttackForConsole[state.getAttackIndex()]));
+        set(ParameterIDs::extendedRelease, static_cast<float>(extendedReleaseForConsole[state.getReleaseIndex()]));
+    }
+
+    set(ParameterIDs::extended, on ? 1.0f : 0.0f);
 }
 
 } // namespace lindirg

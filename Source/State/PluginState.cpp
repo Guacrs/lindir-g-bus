@@ -40,6 +40,11 @@ PluginState::PluginState(juce::AudioProcessor& processor)
     sidechainHighPass = apvts.getRawParameterValue(ParameterIDs::sidechainHighPass);
     outputTrim = apvts.getRawParameterValue(ParameterIDs::outputTrim);
     mixMode = apvts.getRawParameterValue(ParameterIDs::mixMode);
+    extended = apvts.getRawParameterValue(ParameterIDs::extended);
+    extendedRatio = apvts.getRawParameterValue(ParameterIDs::extendedRatio);
+    extendedAttack = apvts.getRawParameterValue(ParameterIDs::extendedAttack);
+    extendedRelease = apvts.getRawParameterValue(ParameterIDs::extendedRelease);
+    range = apvts.getRawParameterValue(ParameterIDs::range);
 
     apvts.state.setProperty("schemaVersion", schemaVersion, nullptr);
 }
@@ -177,6 +182,49 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
         names(mixModeNames, mixModeCount),
         0));
 
+    // v0.3.2, appended.
+    parameters.push_back(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID { ParameterIDs::extended, 7 },
+        "Extended",
+        false));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { ParameterIDs::extendedRatio, 7 },
+        "Ratio (Extended)",
+        names(extendedRatioNames, extendedRatioCount),
+        extendedRatioDefaultIndex));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { ParameterIDs::extendedAttack, 7 },
+        "Attack (Extended)",
+        names(extendedAttackNames, extendedAttackCount),
+        extendedAttackDefaultIndex));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { ParameterIDs::extendedRelease, 7 },
+        "Release (Extended)",
+        names(extendedReleaseNames, extendedReleaseCount),
+        extendedReleaseAutoIndex));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { ParameterIDs::range, 7 },
+        "Range",
+        juce::NormalisableRange<float> { rangeMin, rangeOff, 0.5f },
+        rangeOff,
+        juce::AudioParameterFloatAttributes()
+            .withStringFromValueFunction([](float value, int)
+                                         {
+                                             return value > rangeMax ? juce::String("Off")
+                                                                     : juce::String(value, 1) + " dB";
+                                         })
+            .withValueFromStringFunction([](const juce::String& text)
+                                         {
+                                             const auto trimmed = text.trim();
+                                             if (trimmed.isEmpty() || trimmed.startsWithIgnoreCase("off"))
+                                                 return rangeOff;
+                                             return juce::jlimit(rangeMin, rangeOff, trimmed.getFloatValue());
+                                         })));
+
     return { parameters.begin(), parameters.end() };
 }
 
@@ -231,6 +279,16 @@ int PluginState::getHeadroomIndex() const noexcept { return choiceIndex(headroom
 float PluginState::getHeadroomDb() const noexcept { return headroomDb[getHeadroomIndex()]; }
 float PluginState::getOutputTrimDb() const noexcept { return toTenthDb(outputTrim->load(std::memory_order_relaxed)); }
 bool PluginState::isParallelMix() const noexcept { return choiceIndex(mixMode, mixModeCount) == 1; }
+bool PluginState::isExtended() const noexcept { return extended->load(std::memory_order_relaxed) >= 0.5f; }
+int PluginState::getExtendedRatioIndex() const noexcept { return choiceIndex(extendedRatio, extendedRatioCount); }
+int PluginState::getExtendedAttackIndex() const noexcept { return choiceIndex(extendedAttack, extendedAttackCount); }
+int PluginState::getExtendedReleaseIndex() const noexcept { return choiceIndex(extendedRelease, extendedReleaseCount); }
+
+float PluginState::getRangeDb() const noexcept
+{
+    const float value = range->load(std::memory_order_relaxed);
+    return value > rangeMax ? 0.0f : juce::jlimit(rangeMin, rangeMax, value);
+}
 
 juce::ValueTree PluginState::copyState()
 {

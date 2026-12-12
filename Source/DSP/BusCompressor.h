@@ -137,6 +137,7 @@ struct CompressorSettings
     float headroomDb = 0.0f; // 0 is Clean: no analog colour
     float outputTrimDb = 0.0f;
     bool parallelMix = false; // dry stays at full level and Mix adds the compressed signal
+    float rangeDb = 0.0f; // caps the applied reduction; 0 is no cap
 };
 
 // The bus compressor. Stereo linked: the larger of the two key channels sets
@@ -162,6 +163,10 @@ struct CompressorSettings
 // untouched input (or, in Parallel, adds it to the input at full level), the
 // output trim follows, and then the auto-fade. No lookahead, no latency.
 //
+// Range, when set, caps the reduction the audio VCAs apply; the detector's
+// loop runs as before, so the gain holds at the cap and lets go as usual. It
+// ramps over 20 ms when it changes or turns on or off.
+//
 // With a Headroom set, the compressed signal passes through the console's
 // input stage, the VCA's distortion, make-up, and the output stage (see
 // ConsoleColour.h) before Mix; the dry side of Mix stays untouched. Turning it
@@ -177,6 +182,9 @@ public:
     static constexpr double rampSeconds = 0.02;
     static constexpr double engineFadeSeconds = 0.03;
     static constexpr double vcaControlPoleSeconds = 22.7e-6;
+    // The cap Range ramps to and from when it is turned off or on: far above
+    // any reduction the loop reaches, so the cap is inert there.
+    static constexpr float rangeOffDb = 80.0f;
 
     void prepare(double sampleRate, int samplesPerBlock);
     void reset() noexcept;
@@ -224,6 +232,7 @@ private:
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> colourCeiling { 1.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> trimLinear { 1.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> parallelAmount { 0.0f };
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> rangeLimit { rangeOffDb };
     DcBlocker dcBlocker;
     std::atomic<float> lastBlockReduction { 0.0f };
     std::atomic<float> peakSinceRead { 0.0f };

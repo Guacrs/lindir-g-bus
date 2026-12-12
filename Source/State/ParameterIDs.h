@@ -32,6 +32,12 @@ inline constexpr const char* sidechainHighPass = "scHpfHz";
 // v0.3.1, appended.
 inline constexpr const char* outputTrim = "outputTrim";
 inline constexpr const char* mixMode = "mixMode";
+// v0.3.2, appended.
+inline constexpr const char* extended = "extended";
+inline constexpr const char* extendedRatio = "extRatio";
+inline constexpr const char* extendedAttack = "extAttack";
+inline constexpr const char* extendedRelease = "extRelease";
+inline constexpr const char* range = "range";
 } // namespace ParameterIDs
 
 // Engine. A session without the model parameter was saved by v0.1 and opens
@@ -110,6 +116,33 @@ inline constexpr float outputTrimMax = 18.0f;
 inline constexpr const char* mixModeNames[] = { "Blend", "Parallel" };
 inline constexpr int mixModeCount = 2;
 
+// Extended, v0.3.2: the positions SSL's Bus Compressor 2 added to the
+// console's switches, and a Range control after Cytomic's The Glue. While
+// Extended is off these do nothing, so the console's switches stay as they
+// are. Limit is 50:1.
+inline constexpr float extendedRatioValues[] = { 1.5f, 2.0f, 3.0f, 4.0f, 10.0f, 20.0f, 50.0f };
+inline constexpr const char* extendedRatioNames[] = { "1.5:1", "2:1", "3:1", "4:1", "10:1", "20:1", "Limit" };
+inline constexpr int extendedRatioCount = 7;
+inline constexpr int extendedRatioDefaultIndex = 3;
+inline constexpr int extendedRatioForConsole[] = { 1, 3, 4 }; // 2, 4, 10
+
+inline constexpr float extendedAttackMs[] = { 0.1f, 0.3f, 1.0f, 3.0f, 10.0f, 20.0f, 30.0f };
+inline constexpr const char* extendedAttackNames[] = { "0.1 ms", "0.3 ms", "1 ms", "3 ms", "10 ms", "20 ms", "30 ms" };
+inline constexpr int extendedAttackCount = 7;
+inline constexpr int extendedAttackDefaultIndex = 4;
+inline constexpr int extendedAttackForConsole[] = { 0, 1, 2, 3, 4, 6 };
+
+inline constexpr float extendedReleaseSeconds[] = { 0.1f, 0.3f, 0.4f, 0.6f, 0.8f, 1.2f };
+inline constexpr const char* extendedReleaseNames[] = { "0.1 s", "0.3 s", "0.4 s", "0.6 s", "0.8 s", "1.2 s", "Auto" };
+inline constexpr int extendedReleaseCount = 7;
+inline constexpr int extendedReleaseAutoIndex = 6;
+inline constexpr int extendedReleaseForConsole[] = { 0, 1, 3, 5, 6 };
+
+// Range caps the applied reduction, 1 to 20 dB. The top of the knob is Off.
+inline constexpr float rangeMin = 1.0f;
+inline constexpr float rangeMax = 20.0f;
+inline constexpr float rangeOff = 21.0f;
+
 // Session tree property. Bumped whenever a later stage changes what a session holds.
-inline constexpr int schemaVersion = 6;
+inline constexpr int schemaVersion = 7;
 } // namespace lindirg

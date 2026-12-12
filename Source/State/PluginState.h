@@ -40,6 +40,11 @@ public:
     float getHeadroomDb() const noexcept; // 0 when clean
     float getOutputTrimDb() const noexcept;
     bool isParallelMix() const noexcept;
+    bool isExtended() const noexcept;
+    int getExtendedRatioIndex() const noexcept;
+    int getExtendedAttackIndex() const noexcept;
+    int getExtendedReleaseIndex() const noexcept;
+    float getRangeDb() const noexcept; // 0 when Off
 
     juce::ValueTree copyState();
     void replaceState(const juce::ValueTree& state);
@@ -65,6 +70,11 @@ private:
     std::atomic<float>* sidechainHighPass = nullptr;
     std::atomic<float>* outputTrim = nullptr;
     std::atomic<float>* mixMode = nullptr;
+    std::atomic<float>* extended = nullptr;
+    std::atomic<float>* extendedRatio = nullptr;
+    std::atomic<float>* extendedAttack = nullptr;
+    std::atomic<float>* extendedRelease = nullptr;
+    std::atomic<float>* range = nullptr;
 };
 
 } // namespace lindirg
