@@ -45,6 +45,7 @@ PluginState::PluginState(juce::AudioProcessor& processor)
     extendedAttack = apvts.getRawParameterValue(ParameterIDs::extendedAttack);
     extendedRelease = apvts.getRawParameterValue(ParameterIDs::extendedRelease);
     range = apvts.getRawParameterValue(ParameterIDs::range);
+    stereoMode = apvts.getRawParameterValue(ParameterIDs::stereoMode);
 
     apvts.state.setProperty("schemaVersion", schemaVersion, nullptr);
 }
@@ -225,6 +226,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
                                              return juce::jlimit(rangeMin, rangeOff, trimmed.getFloatValue());
                                          })));
 
+    // v0.3.3, appended.
+    parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { ParameterIDs::stereoMode, 8 },
+        "Stereo Mode",
+        names(stereoModeNames, stereoModeCount),
+        0));
+
     return { parameters.begin(), parameters.end() };
 }
 
@@ -279,6 +287,7 @@ int PluginState::getHeadroomIndex() const noexcept { return choiceIndex(headroom
 float PluginState::getHeadroomDb() const noexcept { return headroomDb[getHeadroomIndex()]; }
 float PluginState::getOutputTrimDb() const noexcept { return toTenthDb(outputTrim->load(std::memory_order_relaxed)); }
 bool PluginState::isParallelMix() const noexcept { return choiceIndex(mixMode, mixModeCount) == 1; }
+int PluginState::getStereoModeIndex() const noexcept { return choiceIndex(stereoMode, stereoModeCount); }
 bool PluginState::isExtended() const noexcept { return extended->load(std::memory_order_relaxed) >= 0.5f; }
 int PluginState::getExtendedRatioIndex() const noexcept { return choiceIndex(extendedRatio, extendedRatioCount); }
 int PluginState::getExtendedAttackIndex() const noexcept { return choiceIndex(extendedAttack, extendedAttackCount); }

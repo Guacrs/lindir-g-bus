@@ -45,6 +45,7 @@ public:
     int getExtendedAttackIndex() const noexcept;
     int getExtendedReleaseIndex() const noexcept;
     float getRangeDb() const noexcept; // 0 when Off
+    int getStereoModeIndex() const noexcept; // 0 Linked, 1 Summed, 2 Dual Mono, 3 Mid/Side
 
     juce::ValueTree copyState();
     void replaceState(const juce::ValueTree& state);
@@ -75,6 +76,7 @@ private:
     std::atomic<float>* extendedAttack = nullptr;
     std::atomic<float>* extendedRelease = nullptr;
     std::atomic<float>* range = nullptr;
+    std::atomic<float>* stereoMode = nullptr;
 };
 
 } // namespace lindirg

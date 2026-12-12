@@ -38,6 +38,8 @@ inline constexpr const char* extendedRatio = "extRatio";
 inline constexpr const char* extendedAttack = "extAttack";
 inline constexpr const char* extendedRelease = "extRelease";
 inline constexpr const char* range = "range";
+// v0.3.3, appended.
+inline constexpr const char* stereoMode = "stereoMode";
 } // namespace ParameterIDs
 
 // Engine. A session without the model parameter was saved by v0.1 and opens
@@ -143,6 +145,11 @@ inline constexpr float rangeMin = 1.0f;
 inline constexpr float rangeMax = 20.0f;
 inline constexpr float rangeOff = 21.0f;
 
+// Stereo mode, v0.3.3: what the detector hears from a stereo key and how
+// the gain reaches the two channels. Linked is the console's.
+inline constexpr const char* stereoModeNames[] = { "Linked", "Summed", "Dual Mono", "Mid/Side" };
+inline constexpr int stereoModeCount = 4;
+
 // Session tree property. Bumped whenever a later stage changes what a session holds.
-inline constexpr int schemaVersion = 7;
+inline constexpr int schemaVersion = 8;
 } // namespace lindirg

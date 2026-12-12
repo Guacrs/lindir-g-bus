@@ -115,6 +115,9 @@ PluginEditor::PluginEditor(LindirGBusAudioProcessor& owner)
             legendsAt(ParameterIDs::sidechainHighPass,
                       { { sidechainHighPassOff, "OFF" }, { 50.0f, "50" }, { 100.0f, "100" }, { 200.0f, "200" }, { 500.0f, "500" } }),
             11, "");
+    addKnob(ParameterIDs::stereoMode, "STEREO", { right, keyTop + 40.0f },
+            "How a stereo key drives the gain. LINK: the louder channel sets one gain for both, as on the console. SUM: the detector hears left plus right. DUAL: each channel has its own detector and gain. M/S: mid and side are compressed separately.",
+            { { 0.0f, "LINK" }, { 1.0f / 3.0f, "SUM" }, { 2.0f / 3.0f, "DUAL" }, { 1.0f, "M/S" } }, 4);
     addKnob(ParameterIDs::mix, "MIX  %", { left, outputTop + 40.0f },
             "Blend of the dry input and the compressed signal. 0% is the dry input. With PAR lit, the dry input stays at full level and Mix adds the compressed signal to it.",
             legendsAt(ParameterIDs::mix, { { 0.0f, "0" }, { 50.0f, "50" }, { 100.0f, "100" } }), 11, "%");
