@@ -23,7 +23,7 @@ class PluginEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     static constexpr int baseWidth = 360;
-    static constexpr int baseHeight = 990;
+    static constexpr int baseHeight = 1110;
     static constexpr int frameRate = 30;
 
     explicit PluginEditor(LindirGBusAudioProcessor&);
@@ -39,6 +39,7 @@ public:
     NeedleMeter& getNeedle() noexcept { return needle; }
     juce::Slider* findKnob(const juce::String& parameterId) noexcept;
     juce::Button& getInButton() noexcept { return inButton; }
+    juce::Button& getParallelButton() noexcept { return parallel; }
     juce::Button& getUndoButton() noexcept { return undoButton; }
     juce::Button& getRedoButton() noexcept { return redoButton; }
     juce::Button& getCompareButton() noexcept { return compareButton; }
@@ -99,10 +100,12 @@ private:
     juce::TextButton externalKey { "EXT\nKEY" };
     juce::TextButton autoFade { "AUTO\nFADE" };
     juce::TextButton legacy { "V0.1" };
+    juce::TextButton parallel { "PAR" };
     std::unique_ptr<juce::ParameterAttachment> inAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> keyAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> fadeAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> legacyAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> parallelAttachment;
     BarButton undoButton { "UNDO" };
     BarButton redoButton { "REDO" };
     BarButton compareButton { "A" };

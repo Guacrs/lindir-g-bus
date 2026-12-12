@@ -29,6 +29,9 @@ inline constexpr const char* headroom = "headroom";
 // v0.2.6. Replaces scFilter, which stays in the layout so older sessions and
 // their automation lanes still load, but no longer drives the filter.
 inline constexpr const char* sidechainHighPass = "scHpfHz";
+// v0.3.1, appended.
+inline constexpr const char* outputTrim = "outputTrim";
+inline constexpr const char* mixMode = "mixMode";
 } // namespace ParameterIDs
 
 // Engine. A session without the model parameter was saved by v0.1 and opens
@@ -96,6 +99,17 @@ inline constexpr float thresholdDefault = -10.0f;
 inline constexpr float makeupMin = -10.0f;
 inline constexpr float makeupMax = 20.0f;
 
+// Output trim, v0.3.1. After everything the compressor does, including the
+// colour, so it matches levels without changing how hard anything works.
+inline constexpr float outputTrimMin = -18.0f;
+inline constexpr float outputTrimMax = 18.0f;
+
+// Mix mode, v0.3.1. Blend crossfades the dry input and the compressed signal.
+// Parallel keeps the dry input at full level and Mix adds the compressed
+// signal to it, as SSL's The Bus+ does.
+inline constexpr const char* mixModeNames[] = { "Blend", "Parallel" };
+inline constexpr int mixModeCount = 2;
+
 // Session tree property. Bumped whenever a later stage changes what a session holds.
-inline constexpr int schemaVersion = 5;
+inline constexpr int schemaVersion = 6;
 } // namespace lindirg

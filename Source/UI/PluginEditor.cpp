@@ -20,17 +20,19 @@ constexpr float endAngle = juce::MathConstants<float>::pi * 2.75f;
 // section's top, so a section can move without touching its contents.
 constexpr float compressorTop = 236.0f;
 constexpr float keyTop = 596.0f;
-constexpr float fadeTop = 712.0f;
-constexpr float analogTop = 832.0f;
+constexpr float outputTop = 712.0f;
+constexpr float fadeTop = 832.0f;
+constexpr float analogTop = 952.0f;
 constexpr float leftColumn = 104.0f;
 constexpr float rightColumn = 256.0f;
 constexpr float centreColumn = 180.0f;
 const juce::Rectangle<float> meterArea { 70.0f, 62.0f, 220.0f, 150.0f };
 const juce::Rectangle<float> compressorFrame { 26.0f, compressorTop, 308.0f, 340.0f };
 const juce::Rectangle<float> keyFrame { 26.0f, keyTop, 308.0f, 98.0f };
+const juce::Rectangle<float> outputFrame { 26.0f, outputTop, 308.0f, 102.0f };
 const juce::Rectangle<float> fadeFrame { 26.0f, fadeTop, 308.0f, 102.0f };
 const juce::Rectangle<float> analogFrame { 26.0f, analogTop, 308.0f, 102.0f };
-constexpr float barTop = 950.0f;
+constexpr float barTop = 1070.0f;
 constexpr float barHeight = 24.0f;
 
 double nowMs()
@@ -98,9 +100,12 @@ PluginEditor::PluginEditor(LindirGBusAudioProcessor& owner)
             legendsAt(ParameterIDs::sidechainHighPass,
                       { { sidechainHighPassOff, "OFF" }, { 50.0f, "50" }, { 100.0f, "100" }, { 200.0f, "200" }, { 500.0f, "500" } }),
             11, "");
-    addKnob(ParameterIDs::mix, "MIX  %", { right, keyTop + 40.0f },
-            "Blend of the dry input and the compressed signal. 0% is the dry input.",
+    addKnob(ParameterIDs::mix, "MIX  %", { left, outputTop + 40.0f },
+            "Blend of the dry input and the compressed signal. 0% is the dry input. With PAR lit, the dry input stays at full level and Mix adds the compressed signal to it.",
             legendsAt(ParameterIDs::mix, { { 0.0f, "0" }, { 50.0f, "50" }, { 100.0f, "100" } }), 11, "%");
+    addKnob(ParameterIDs::outputTrim, "TRIM  dB", { right, outputTop + 40.0f },
+            "Output level after everything else, -18 to +18 dB, for matching the level with IN off. Bypassed with the compressor.",
+            legendsAt(ParameterIDs::outputTrim, { { -18.0f, "-18" }, { 0.0f, "0" }, { 18.0f, "+18" } }), 11, " dB");
     addKnob(ParameterIDs::fadeRate, "RATE  s", { left, fadeTop + 40.0f },
             "Auto-fade time, 1 to 60 s. The fade is linear in dB.",
             legendsAt(ParameterIDs::fadeRate, { { 1.0f, "1" }, { 3.0f, "3" }, { 10.0f, "10" }, { 30.0f, "30" }, { 60.0f, "60" } }), 11, " s");
@@ -139,6 +144,13 @@ PluginEditor::PluginEditor(LindirGBusAudioProcessor& owner)
     addAndMakeVisible(autoFade);
     fadeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
         processor.getState().apvts, ParameterIDs::autoFade, autoFade);
+
+    parallel.getProperties().set(KnobLook::lampProperty, "ffd8d8d8");
+    parallel.setClickingTogglesState(true);
+    parallel.setTooltip("Lit: parallel mix. The dry input stays at full level and Mix adds the compressed signal. Off: Mix blends the two.");
+    addAndMakeVisible(parallel);
+    parallelAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+        processor.getState().apvts, ParameterIDs::mixMode, parallel);
 
     legacy.getProperties().set(KnobLook::lampProperty, "ffd8d8d8");
     legacy.setClickingTogglesState(true);
@@ -364,19 +376,25 @@ void PluginEditor::paint(juce::Graphics& g)
                juce::Justification::centred, false);
 
     paintSection(g, compressorFrame, "STEREO COMPRESSOR", scale);
-    paintSection(g, keyFrame, "KEY  /  MIX", scale);
+    paintSection(g, keyFrame, "KEY", scale);
+    paintSection(g, outputFrame, "OUTPUT", scale);
     paintSection(g, fadeFrame, "FADE", scale);
     paintSection(g, analogFrame, "ANALOG", scale);
 
     for (const auto& knob : knobs)
         paintKnobScale(g, knob, scale);
 
-    // Legend under the model switch.
+    // Legends under the small switches.
     g.setFont(juce::Font(9.5f * scale, juce::Font::bold));
     g.setColour(engrave.withAlpha(0.85f));
-    const auto legacyBounds = legacy.getBounds().toFloat();
-    g.drawText("MODEL", juce::Rectangle<float>(60.0f * scale, 12.0f * scale).withCentre({ legacyBounds.getCentreX(), legacyBounds.getBottom() + 9.0f * scale }),
-               juce::Justification::centred, false);
+    const auto legendUnder = [&](const juce::Component& button, const juce::String& text)
+    {
+        const auto bounds = button.getBounds().toFloat();
+        g.drawText(text, juce::Rectangle<float>(70.0f * scale, 12.0f * scale).withCentre({ bounds.getCentreX(), bounds.getBottom() + 9.0f * scale }),
+                   juce::Justification::centred, false);
+    };
+    legendUnder(legacy, "MODEL");
+    legendUnder(parallel, "MIX MODE");
 
     // Sidechain status dot under EXT KEY.
     const auto key = externalKey.getBounds().toFloat();
@@ -411,6 +429,7 @@ void PluginEditor::resized()
     externalKey.setBounds(scaled(juce::Rectangle<float>(34.0f, 34.0f).withCentre({ centreColumn, keyTop + 34.0f })));
     autoFade.setBounds(scaled(juce::Rectangle<float>(50.0f, 50.0f).withCentre({ rightColumn, fadeTop + 40.0f })));
     legacy.setBounds(scaled(juce::Rectangle<float>(28.0f, 28.0f).withCentre({ centreColumn, fadeTop + 32.0f })));
+    parallel.setBounds(scaled(juce::Rectangle<float>(28.0f, 28.0f).withCentre({ centreColumn, outputTop + 32.0f })));
 
     // The bar: undo and redo, the A/B pair, then presets in what is left.
     float x = 26.0f;

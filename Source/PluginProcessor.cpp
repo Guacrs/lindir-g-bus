@@ -54,6 +54,8 @@ CompressorSettings LindirGBusAudioProcessor::settingsFromState() const noexcept
     settings.autoFadeOut = state.isAutoFadeOut();
     settings.fadeSeconds = state.getFadeRateSeconds();
     settings.headroomDb = state.getHeadroomDb();
+    settings.outputTrimDb = state.getOutputTrimDb();
+    settings.parallelMix = state.isParallelMix();
     return settings;
 }
 
