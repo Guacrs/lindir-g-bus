@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "ConsoleColour.h"
 #include "ConsoleDetector.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -133,6 +134,7 @@ struct CompressorSettings
     float sidechainFilterHz = 0.0f;
     bool autoFadeOut = false;
     float fadeSeconds = 10.0f;
+    float headroomDb = 0.0f; // 0 is Clean: no analog colour
 };
 
 // The bus compressor. Stereo linked: the larger of the two key channels sets
@@ -156,6 +158,12 @@ struct CompressorSettings
 //
 // Make-up applies to the compressed signal, Mix blends that against the
 // untouched input, and the auto-fade follows. No lookahead, no latency.
+//
+// With a Headroom set, the compressed signal passes through the console's
+// input stage, the VCA's distortion, make-up, and the output stage (see
+// ConsoleColour.h) before Mix; the dry side of Mix stays untouched. Turning it
+// on or off crossfades over 20 ms, and a headroom change ramps the ceiling.
+// Clean skips all of it, so it stays bit-exact.
 //
 // prepare() keeps the detectors, the fade, and the ramps where they are when
 // called again (a host changing its buffer size), and only resets them the
@@ -209,6 +217,9 @@ private:
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> mixAmount { 1.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> thresholdRamp { -10.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> consoleWeight { 1.0f };
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> colourAmount { 0.0f };
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> colourCeiling { 1.0f };
+    DcBlocker dcBlocker;
     std::atomic<float> lastBlockReduction { 0.0f };
     std::atomic<float> peakSinceRead { 0.0f };
     std::atomic<float> fadeDb { 0.0f };

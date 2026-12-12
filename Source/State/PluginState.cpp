@@ -36,6 +36,7 @@ PluginState::PluginState(juce::AudioProcessor& processor)
     autoFade = apvts.getRawParameterValue(ParameterIDs::autoFade);
     fadeRate = apvts.getRawParameterValue(ParameterIDs::fadeRate);
     oversampling = apvts.getRawParameterValue(ParameterIDs::oversampling);
+    headroom = apvts.getRawParameterValue(ParameterIDs::headroom);
 
     apvts.state.setProperty("schemaVersion", schemaVersion, nullptr);
 }
@@ -128,6 +129,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
         names(oversamplingNames, oversamplingCount),
         0));
 
+    // v0.2.5, appended.
+    parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { ParameterIDs::headroom, 4 },
+        "Headroom",
+        names(headroomNames, headroomCount),
+        0));
+
     return { parameters.begin(), parameters.end() };
 }
 
@@ -174,6 +182,8 @@ int PluginState::getModelIndex() const noexcept { return choiceIndex(model, mode
 bool PluginState::isAutoFadeOut() const noexcept { return autoFade->load(std::memory_order_relaxed) >= 0.5f; }
 float PluginState::getFadeRateSeconds() const noexcept { return fadeRate->load(std::memory_order_relaxed); }
 int PluginState::getOversamplingIndex() const noexcept { return choiceIndex(oversampling, oversamplingCount); }
+int PluginState::getHeadroomIndex() const noexcept { return choiceIndex(headroom, headroomCount); }
+float PluginState::getHeadroomDb() const noexcept { return headroomDb[getHeadroomIndex()]; }
 
 juce::ValueTree PluginState::copyState()
 {

@@ -24,6 +24,8 @@ inline constexpr const char* autoFade = "autoFade";
 inline constexpr const char* fadeRate = "fadeRate";
 // v0.2.4
 inline constexpr const char* oversampling = "oversampling";
+// v0.2.5
+inline constexpr const char* headroom = "headroom";
 } // namespace ParameterIDs
 
 // Engine. A session without the model parameter was saved by v0.1 and opens
@@ -35,6 +37,14 @@ inline constexpr int modelCount = 2;
 // no latency, so older sessions sound and line up as they did.
 inline constexpr const char* oversamplingNames[] = { "Off", "2x", "4x" };
 inline constexpr int oversamplingCount = 3;
+
+// Analog colour. Headroom is how far above the console's operating level
+// (0 dBu, taken as -18 dBFS) its input and output stages start to clip. Clean
+// leaves the colour out entirely and is bit-exact, so it is the default and
+// what an older session opens on.
+inline constexpr float headroomDb[] = { 0.0f, 28.0f, 24.0f, 20.0f, 16.0f, 12.0f, 8.0f, 4.0f };
+inline constexpr const char* headroomNames[] = { "Clean", "28 dB", "24 dB", "20 dB", "16 dB", "12 dB", "8 dB", "4 dB" };
+inline constexpr int headroomCount = 8;
 
 inline constexpr float fadeRateMin = 1.0f;
 inline constexpr float fadeRateMax = 60.0f;
@@ -77,5 +87,5 @@ inline constexpr float makeupMin = -10.0f;
 inline constexpr float makeupMax = 20.0f;
 
 // Session tree property. Bumped whenever a later stage changes what a session holds.
-inline constexpr int schemaVersion = 3;
+inline constexpr int schemaVersion = 4;
 } // namespace lindirg

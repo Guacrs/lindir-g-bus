@@ -15,7 +15,7 @@ namespace lindirg
 // A vertical console-module panel: the gain-reduction meter on top, then the
 // compressor section (threshold, make-up, attack, release, ratio, IN), the
 // key and mix section, the auto-fade section, and the analog section
-// (oversampling). The panel is drawn in
+// (headroom and oversampling). The panel is drawn in
 // vector graphics and scales with the window; the artwork and wordmark are
 // original.
 class PluginEditor : public juce::AudioProcessorEditor, private juce::Timer

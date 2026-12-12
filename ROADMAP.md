@@ -10,10 +10,10 @@ Shipped:
 - v0.2.2 the bypass crossfade made realtime-safe: no allocation on the audio thread for blocks larger than the prepared size
 - v0.2.3 the Audio Unit reports its real version to the host (it still said 0.2.1), the auto-fade keeps running while IN is off, as the console's fader does, and this roadmap brought up to date
 - v0.2.4 oversampling, Off, 2x, or 4x, for the detector and the gain stage, with linear-phase filters and the latency reported to the host. Off by default
+- v0.2.5 analog colour: the VCA and the console's input and output stages, set by a stepped Headroom control. Clean by default, which is bit-exact
 
 Planned, in the order of the upgrade review (December 2026):
 
-- v0.2.5 analog colour: the VCA and the console's input and output stages, set by a stepped Headroom control. Clean by default, which is bit-exact
 - v0.2.6 a continuous sidechain high-pass, Off or 20 to 500 Hz, in place of the five steps; older sessions keep their step
 - v0.3.0 undo and redo, A/B compare, and presets, sharing the formats Lindir EQ already uses
 - v0.3.1 an output trim, and a parallel Mix mode that keeps the dry signal at full level
