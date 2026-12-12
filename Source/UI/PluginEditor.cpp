@@ -16,11 +16,20 @@ constexpr float knobRadius = 23.0f; // base units
 constexpr float startAngle = juce::MathConstants<float>::pi * 1.25f;
 constexpr float endAngle = juce::MathConstants<float>::pi * 2.75f;
 
-// Panel geometry in base units (360 x 830).
+// Panel geometry in base units. Each section's controls are placed from the
+// section's top, so a section can move without touching its contents.
+constexpr float compressorTop = 236.0f;
+constexpr float keyTop = 596.0f;
+constexpr float fadeTop = 712.0f;
+constexpr float analogTop = 832.0f;
+constexpr float leftColumn = 104.0f;
+constexpr float rightColumn = 256.0f;
+constexpr float centreColumn = 180.0f;
 const juce::Rectangle<float> meterArea { 70.0f, 62.0f, 220.0f, 150.0f };
-const juce::Rectangle<float> compressorFrame { 26.0f, 236.0f, 308.0f, 340.0f };
-const juce::Rectangle<float> keyFrame { 26.0f, 596.0f, 308.0f, 98.0f };
-const juce::Rectangle<float> fadeFrame { 26.0f, 712.0f, 308.0f, 102.0f };
+const juce::Rectangle<float> compressorFrame { 26.0f, compressorTop, 308.0f, 340.0f };
+const juce::Rectangle<float> keyFrame { 26.0f, keyTop, 308.0f, 98.0f };
+const juce::Rectangle<float> fadeFrame { 26.0f, fadeTop, 308.0f, 102.0f };
+const juce::Rectangle<float> analogFrame { 26.0f, analogTop, 308.0f, 102.0f };
 } // namespace
 
 PluginEditor::PluginEditor(LindirGBusAudioProcessor& owner)
@@ -28,33 +37,36 @@ PluginEditor::PluginEditor(LindirGBusAudioProcessor& owner)
 {
     setLookAndFeel(&look);
 
-    const float left = 104.0f;
-    const float right = 256.0f;
+    const float left = leftColumn;
+    const float right = rightColumn;
 
-    addKnob(ParameterIDs::threshold, "THRESHOLD", { left, 290.0f },
+    addKnob(ParameterIDs::threshold, "THRESHOLD", { left, compressorTop + 54.0f },
             "Level where compression starts, in dBFS. Set for 10:1; 4:1 and 2:1 start lower, as on the console.",
             legendsAt(ParameterIDs::threshold, { { -40.0f, "-40" }, { -20.0f, "-20" }, { 0.0f, "0" } }), 11, " dB");
-    addKnob(ParameterIDs::makeup, "MAKE-UP", { right, 290.0f },
+    addKnob(ParameterIDs::makeup, "MAKE-UP", { right, compressorTop + 54.0f },
             "Gain after the compressor. It goes to the audio VCAs only, so it never changes how hard the compressor works.",
             legendsAt(ParameterIDs::makeup, { { -10.0f, "-10" }, { 5.0f, "+5" }, { 20.0f, "+20" } }), 11, " dB");
-    addKnob(ParameterIDs::attack, "ATTACK  ms", { left, 398.0f },
+    addKnob(ParameterIDs::attack, "ATTACK  ms", { left, compressorTop + 162.0f },
             "Attack time constant. In the feedback loop the effective attack is faster: about the setting divided by the ratio.",
             { { 0.0f, ".1" }, { 0.2f, ".3" }, { 0.4f, "1" }, { 0.6f, "3" }, { 0.8f, "10" }, { 1.0f, "30" } }, 6);
-    addKnob(ParameterIDs::release, "RELEASE  s", { right, 398.0f },
+    addKnob(ParameterIDs::release, "RELEASE  s", { right, compressorTop + 162.0f },
             "Release time constant. Auto is the console's stacked network: 43 ms after short peaks, up to 5 s after sustained compression.",
             { { 0.0f, ".1" }, { 0.25f, ".3" }, { 0.5f, ".6" }, { 0.75f, "1.2" }, { 1.0f, "AUTO" } }, 5);
-    addKnob(ParameterIDs::ratio, "RATIO", { left, 506.0f },
+    addKnob(ParameterIDs::ratio, "RATIO", { left, compressorTop + 270.0f },
             "2:1, 4:1, or 10:1. Lower ratios lower the effective threshold and soften the knee, so loudness stays similar.",
             { { 0.0f, "2" }, { 0.5f, "4" }, { 1.0f, "10" } }, 3);
-    addKnob(ParameterIDs::sidechainFilter, "SC HPF  Hz", { left, 636.0f },
+    addKnob(ParameterIDs::sidechainFilter, "SC HPF  Hz", { left, keyTop + 40.0f },
             "High-pass on the detector only, so low end drives the compressor less.",
             { { 0.0f, "OFF" }, { 0.25f, "60" }, { 0.5f, "90" }, { 0.75f, "150" }, { 1.0f, "250" } }, 5);
-    addKnob(ParameterIDs::mix, "MIX  %", { right, 636.0f },
+    addKnob(ParameterIDs::mix, "MIX  %", { right, keyTop + 40.0f },
             "Blend of the dry input and the compressed signal. 0% is the dry input.",
             legendsAt(ParameterIDs::mix, { { 0.0f, "0" }, { 50.0f, "50" }, { 100.0f, "100" } }), 11, "%");
-    addKnob(ParameterIDs::fadeRate, "RATE  s", { left, 752.0f },
+    addKnob(ParameterIDs::fadeRate, "RATE  s", { left, fadeTop + 40.0f },
             "Auto-fade time, 1 to 60 s. The fade is linear in dB.",
             legendsAt(ParameterIDs::fadeRate, { { 1.0f, "1" }, { 3.0f, "3" }, { 10.0f, "10" }, { 30.0f, "30" }, { 60.0f, "60" } }), 11, " s");
+    addKnob(ParameterIDs::oversampling, "OVERSAMPLE", { right, analogTop + 40.0f },
+            "Runs the detector and the gain stage at 2 or 4 times the host rate, so fast peaks are read in full and fast gain moves do not alias. Adds a few samples of latency, which Logic compensates.",
+            { { 0.0f, "OFF" }, { 0.5f, "2x" }, { 1.0f, "4x" } }, 3);
 
     addAndMakeVisible(needle);
     needle.setTooltip("Gain reduction, 0 to 20 dB. The amber tick is the held peak; click to clear it.");
@@ -281,6 +293,7 @@ void PluginEditor::paint(juce::Graphics& g)
     paintSection(g, compressorFrame, "STEREO COMPRESSOR", scale);
     paintSection(g, keyFrame, "KEY  /  MIX", scale);
     paintSection(g, fadeFrame, "FADE", scale);
+    paintSection(g, analogFrame, "ANALOG", scale);
 
     for (const auto& knob : knobs)
         paintKnobScale(g, knob, scale);
@@ -321,10 +334,10 @@ void PluginEditor::resized()
         knob.slider->setBounds(scaled(juce::Rectangle<float>(size, size).withCentre(knob.centre)));
     }
 
-    inButton.setBounds(scaled(juce::Rectangle<float>(58.0f, 58.0f).withCentre({ 256.0f, 506.0f })));
-    externalKey.setBounds(scaled(juce::Rectangle<float>(34.0f, 34.0f).withCentre({ 180.0f, 630.0f })));
-    autoFade.setBounds(scaled(juce::Rectangle<float>(50.0f, 50.0f).withCentre({ 256.0f, 752.0f })));
-    legacy.setBounds(scaled(juce::Rectangle<float>(28.0f, 28.0f).withCentre({ 180.0f, 744.0f })));
+    inButton.setBounds(scaled(juce::Rectangle<float>(58.0f, 58.0f).withCentre({ rightColumn, compressorTop + 270.0f })));
+    externalKey.setBounds(scaled(juce::Rectangle<float>(34.0f, 34.0f).withCentre({ centreColumn, keyTop + 34.0f })));
+    autoFade.setBounds(scaled(juce::Rectangle<float>(50.0f, 50.0f).withCentre({ rightColumn, fadeTop + 40.0f })));
+    legacy.setBounds(scaled(juce::Rectangle<float>(28.0f, 28.0f).withCentre({ centreColumn, fadeTop + 32.0f })));
     texture = {};
 }
 

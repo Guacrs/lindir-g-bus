@@ -58,6 +58,7 @@ TEST_CASE("Editor builds every control, and switches step like the console")
     } expected[] = {
         { ids::threshold, 0 }, { ids::ratio, 3 },  { ids::attack, 6 },          { ids::release, 5 },
         { ids::makeup, 0 },    { ids::mix, 0 },    { ids::sidechainFilter, 5 }, { ids::fadeRate, 0 },
+        { ids::oversampling, 3 },
     };
 
     for (const auto& control : expected)
@@ -86,16 +87,16 @@ TEST_CASE("Editor resizes at a fixed aspect and keeps its width in the session")
     lindirg::LindirGBusAudioProcessor processor;
     {
         std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
-        editor->setSize(540, 1245);
+        editor->setSize(540, 540 * lindirg::PluginEditor::baseHeight / lindirg::PluginEditor::baseWidth);
         CHECK(static_cast<int>(processor.getState().apvts.state.getProperty("editorWidth")) == 540);
     }
 
     std::unique_ptr<juce::AudioProcessorEditor> reopened(processor.createEditor());
     CHECK(reopened->getWidth() == 540);
-    CHECK(reopened->getHeight() == 1245);
+    CHECK(reopened->getHeight() == 540 * lindirg::PluginEditor::baseHeight / lindirg::PluginEditor::baseWidth);
 
     // A paint at an odd size must not throw or assert.
-    reopened->setSize(281, 648);
+    reopened->setSize(281, 281 * lindirg::PluginEditor::baseHeight / lindirg::PluginEditor::baseWidth);
     auto image = reopened->createComponentSnapshot(reopened->getLocalBounds());
     CHECK(image.isValid());
 }
