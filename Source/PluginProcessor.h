@@ -5,7 +5,10 @@
 
 #include "DSP/BusCompressor.h"
 #include "DSP/DryDelay.h"
+#include "State/CompareSlots.h"
+#include "State/ParameterHistory.h"
 #include "State/PluginState.h"
+#include "State/PresetLibrary.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
@@ -58,6 +61,25 @@ public:
     // at least this many samples so processBlock never allocates.
     static constexpr int bypassDryCapacity = 8192;
 
+    // Undo and redo, A/B compare, and presets. Message thread only, except
+    // that a session load from any thread resets the history.
+    ParameterHistory& getHistory() noexcept { return history; }
+    CompareSlots& getCompare() noexcept { return compare; }
+    PresetLibrary& getPresets() noexcept { return presets; }
+    // Tests use a folder of their own.
+    void setPresetFolder(const juce::File& folder) { presets = PresetLibrary(folder); }
+
+    // Loading a preset or the default settings is one undo step. The name
+    // of the preset last loaded or saved is kept in the session.
+    bool loadPreset(const juce::String& name);
+    bool savePreset(const juce::String& name);
+    void loadDefaultState();
+    juce::String getPresetName() const;
+
+    // Whether the host transport was running in the last block, so undo can
+    // tell automation from the user's own edits.
+    bool isHostPlaying() const noexcept { return hostPlaying.load(std::memory_order_relaxed); }
+
     // Lock-free reads for the editor.
     float getGainReductionDb() const noexcept { return compressor.blockReductionDb(); }
     // Largest reduction since the editor last asked, so the needle sees peaks
@@ -88,7 +110,11 @@ private:
     static constexpr double oversamplingFadeSeconds = 0.005;
 
     PluginState state;
+    ParameterHistory history;
+    CompareSlots compare;
+    PresetLibrary presets;
     BusCompressor compressor;
+    std::atomic<bool> hostPlaying { false };
 
     // Set by setStateInformation on the message thread; the audio thread
     // applies the loaded settings at the start of its next block.

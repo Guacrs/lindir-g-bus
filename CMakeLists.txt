@@ -5,7 +5,7 @@ if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
 endif()
 
 project(LindirGBus
-    VERSION 0.2.6
+    VERSION 0.3.0
     DESCRIPTION "Lindir G Bus"
     LANGUAGES C CXX)
 
@@ -35,6 +35,10 @@ add_library(LindirGBusCore STATIC
     Source/DSP/BusCompressor.cpp
     Source/DSP/ConsoleDetector.cpp
     Source/State/PluginState.cpp
+    Source/State/StateSnapshot.cpp
+    Source/State/CompareSlots.cpp
+    Source/State/ParameterHistory.cpp
+    Source/State/PresetLibrary.cpp
     Source/PluginProcessor.cpp
     Source/UI/PluginEditor.cpp
     Source/UI/NeedleMeter.cpp
@@ -156,7 +160,8 @@ add_executable(LindirGBusTests
     tests/BugFixTests.cpp
     tests/OversamplingTests.cpp
     tests/ColourTests.cpp
-    tests/SidechainHighPassTests.cpp)
+    tests/SidechainHighPassTests.cpp
+    tests/HistoryCompareTests.cpp)
 
 target_link_libraries(LindirGBusTests
     PRIVATE
