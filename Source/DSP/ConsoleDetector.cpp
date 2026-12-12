@@ -23,6 +23,34 @@ ConsoleCurve ConsoleCurve::forRatioIndex(int index) noexcept
     }
 }
 
+ConsoleCurve ConsoleCurve::forRatio(float ratio) noexcept
+{
+    const auto r2 = forRatioIndex(0);
+    const auto r4 = forRatioIndex(1);
+    const auto r10 = forRatioIndex(2);
+
+    if (std::abs(ratio - r2.ratio) < 1.0e-6f)
+        return r2;
+    if (std::abs(ratio - r4.ratio) < 1.0e-6f)
+        return r4;
+    if (std::abs(ratio - r10.ratio) < 1.0e-6f)
+        return r10;
+
+    // The extended ratios have no G384 measurement. The knee and the
+    // threshold offset follow the slope s = 1 - 1/R piecewise linearly through
+    // the three measured ratios, extending the nearest segment beyond them, so
+    // a lower ratio starts lower and softer and a higher one higher and harder,
+    // as the console's do. The knee never goes below 0.1 dB.
+    const float r = std::max(1.01f, ratio);
+    const float s = 1.0f - 1.0f / r;
+    const auto& a = s < 0.75f ? r2 : r4;
+    const auto& b = s < 0.75f ? r4 : r10;
+    const float sa = 1.0f - 1.0f / a.ratio;
+    const float sb = 1.0f - 1.0f / b.ratio;
+    const float t = (s - sa) / (sb - sa);
+    return { r, std::max(0.1f, a.kneeDb + t * (b.kneeDb - a.kneeDb)), a.offsetDb + t * (b.offsetDb - a.offsetDb) };
+}
+
 float ConsoleCurve::reductionForInput(float inputDb, float thresholdDb) const noexcept
 {
     const float over = inputDb - (thresholdDb + offsetDb);

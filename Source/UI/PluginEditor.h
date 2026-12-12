@@ -40,6 +40,7 @@ public:
     juce::Slider* findKnob(const juce::String& parameterId) noexcept;
     juce::Button& getInButton() noexcept { return inButton; }
     juce::Button& getParallelButton() noexcept { return parallel; }
+    juce::Button& getExtendedButton() noexcept { return extendedButton; }
     juce::Button& getUndoButton() noexcept { return undoButton; }
     juce::Button& getRedoButton() noexcept { return redoButton; }
     juce::Button& getCompareButton() noexcept { return compareButton; }
@@ -87,6 +88,7 @@ private:
     void paintKnobScale(juce::Graphics&, const Knob&, float scale) const;
     void paintSection(juce::Graphics&, juce::Rectangle<float> frame, const juce::String& title, float scale) const;
     void buildTexture();
+    void showExtended(bool on);
     void refreshBar();
     void showPresetMenu();
     void askPresetName();
@@ -101,11 +103,13 @@ private:
     juce::TextButton autoFade { "AUTO\nFADE" };
     juce::TextButton legacy { "V0.1" };
     juce::TextButton parallel { "PAR" };
+    juce::TextButton extendedButton { "EXT" };
     std::unique_ptr<juce::ParameterAttachment> inAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> keyAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> fadeAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> legacyAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> parallelAttachment;
+    std::unique_ptr<juce::ParameterAttachment> extendedAttachment;
     BarButton undoButton { "UNDO" };
     BarButton redoButton { "REDO" };
     BarButton compareButton { "A" };

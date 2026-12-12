@@ -22,6 +22,9 @@ struct ConsoleCurve
     float offsetDb = 0.0f; // added to the threshold knob
 
     static ConsoleCurve forRatioIndex(int index) noexcept;
+    // Any ratio: the three measured ones exactly, others by following the
+    // slope 1 - 1/R between them and beyond (see the .cpp). Not measured.
+    static ConsoleCurve forRatio(float ratio) noexcept;
 
     // Feed-forward view: gain reduction for an input level. Used by tests and
     // the measurement tool to state the curve the loop settles on.
