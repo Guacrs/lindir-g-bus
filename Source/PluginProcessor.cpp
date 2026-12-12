@@ -14,7 +14,9 @@ LindirGBusAudioProcessor::LindirGBusAudioProcessor()
                          .withInput("Input", juce::AudioChannelSet::stereo(), true)
                          .withInput("Sidechain", juce::AudioChannelSet::stereo(), false)
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
-      state(*this)
+      state(*this),
+      history(state.apvts),
+      compare(state.apvts, history)
 {
     // Linear-phase half-band filters, so the delayed dry path lines up with
     // the wet one sample for sample. Integer latency keeps that delay whole.
@@ -175,6 +177,14 @@ void LindirGBusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
 {
     juce::ignoreUnused(midi);
     juce::ScopedNoDenormals noDenormals;
+
+    bool playing = false;
+
+    if (auto* head = getPlayHead())
+        if (const auto position = head->getPosition())
+            playing = position->getIsPlaying();
+
+    hostPlaying.store(playing, std::memory_order_relaxed);
 
     const int numSamples = buffer.getNumSamples();
     auto main = getBusBuffer(buffer, true, 0);
@@ -433,6 +443,48 @@ void LindirGBusAudioProcessor::setStateInformation(const void* data, int sizeInB
 
     // The audio thread may be running; it applies the loaded settings itself.
     snapPending.store(true);
+    history.requestReset();
+}
+
+namespace
+{
+const juce::Identifier presetNameProperty { "presetName" };
+}
+
+bool LindirGBusAudioProcessor::loadPreset(const juce::String& name)
+{
+    const auto snapshot = presets.load(name);
+
+    if (! snapshot.isValid())
+        return false;
+
+    history.commitNow();
+    StateSnapshot::apply(state.apvts, snapshot);
+    history.commitNow();
+    state.apvts.state.setProperty(presetNameProperty, name.trim(), nullptr);
+    return true;
+}
+
+bool LindirGBusAudioProcessor::savePreset(const juce::String& name)
+{
+    if (! presets.save(name, StateSnapshot::capture(state.apvts)))
+        return false;
+
+    state.apvts.state.setProperty(presetNameProperty, name.trim(), nullptr);
+    return true;
+}
+
+void LindirGBusAudioProcessor::loadDefaultState()
+{
+    history.commitNow();
+    StateSnapshot::apply(state.apvts, juce::ValueTree(StateSnapshot::type));
+    history.commitNow();
+    state.apvts.state.removeProperty(presetNameProperty, nullptr);
+}
+
+juce::String LindirGBusAudioProcessor::getPresetName() const
+{
+    return state.apvts.state.getProperty(presetNameProperty).toString();
 }
 
 } // namespace lindirg

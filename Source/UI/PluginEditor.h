@@ -15,14 +15,15 @@ namespace lindirg
 // A vertical console-module panel: the gain-reduction meter on top, then the
 // compressor section (threshold, make-up, attack, release, ratio, IN), the
 // key and mix section, the auto-fade section, and the analog section
-// (headroom and oversampling). The panel is drawn in
+// (headroom and oversampling), and a bar for undo, redo, A/B compare, and
+// presets along the bottom. The panel is drawn in
 // vector graphics and scales with the window; the artwork and wordmark are
 // original.
 class PluginEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     static constexpr int baseWidth = 360;
-    static constexpr int baseHeight = 950;
+    static constexpr int baseHeight = 990;
     static constexpr int frameRate = 30;
 
     explicit PluginEditor(LindirGBusAudioProcessor&);
@@ -38,8 +39,28 @@ public:
     NeedleMeter& getNeedle() noexcept { return needle; }
     juce::Slider* findKnob(const juce::String& parameterId) noexcept;
     juce::Button& getInButton() noexcept { return inButton; }
+    juce::Button& getUndoButton() noexcept { return undoButton; }
+    juce::Button& getRedoButton() noexcept { return redoButton; }
+    juce::Button& getCompareButton() noexcept { return compareButton; }
+    juce::Button& getCompareCopyButton() noexcept { return compareCopyButton; }
+    juce::Button& getPresetButton() noexcept { return presetButton; }
+
+    // Cmd+Z undoes and Shift+Cmd+Z redoes.
+    bool keyPressed(const juce::KeyPress&) override;
+    bool undo();
+    bool redo();
 
 private:
+    // A flat dark key with engraved text, for the bar along the bottom.
+    class BarButton : public juce::TextButton
+    {
+    public:
+        using juce::TextButton::TextButton;
+        void paintButton(juce::Graphics&, bool highlighted, bool down) override;
+    };
+
+    class ActivityListener;
+
     struct Legend
     {
         float position; // 0..1 along the knob's travel
@@ -65,6 +86,9 @@ private:
     void paintKnobScale(juce::Graphics&, const Knob&, float scale) const;
     void paintSection(juce::Graphics&, juce::Rectangle<float> frame, const juce::String& title, float scale) const;
     void buildTexture();
+    void refreshBar();
+    void showPresetMenu();
+    void askPresetName();
 
     LindirGBusAudioProcessor& processor;
     KnobLook look;
@@ -79,6 +103,12 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> keyAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> fadeAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> legacyAttachment;
+    BarButton undoButton { "UNDO" };
+    BarButton redoButton { "REDO" };
+    BarButton compareButton { "A" };
+    BarButton compareCopyButton { "A>B" };
+    BarButton presetButton { "PRESETS" };
+    std::unique_ptr<ActivityListener> activity;
     juce::Image texture;
     double lastFrame = 0.0;
     bool sizeReady = false;

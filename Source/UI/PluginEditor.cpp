@@ -30,7 +30,45 @@ const juce::Rectangle<float> compressorFrame { 26.0f, compressorTop, 308.0f, 340
 const juce::Rectangle<float> keyFrame { 26.0f, keyTop, 308.0f, 98.0f };
 const juce::Rectangle<float> fadeFrame { 26.0f, fadeTop, 308.0f, 102.0f };
 const juce::Rectangle<float> analogFrame { 26.0f, analogTop, 308.0f, 102.0f };
+constexpr float barTop = 950.0f;
+constexpr float barHeight = 24.0f;
+
+double nowMs()
+{
+    return juce::Time::getMillisecondCounterHiRes();
+}
 } // namespace
+
+// Tells the history when the user touches the editor, so the edits that
+// follow count as theirs and not as host automation.
+class PluginEditor::ActivityListener : public juce::MouseListener
+{
+public:
+    explicit ActivityListener(ParameterHistory& historyIn) : history(historyIn) {}
+
+    void mouseDown(const juce::MouseEvent&) override { history.noteUserActivity(nowMs()); }
+    void mouseDrag(const juce::MouseEvent&) override { history.noteUserActivity(nowMs()); }
+    void mouseUp(const juce::MouseEvent&) override { history.noteUserActivity(nowMs()); }
+    void mouseDoubleClick(const juce::MouseEvent&) override { history.noteUserActivity(nowMs()); }
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override { history.noteUserActivity(nowMs()); }
+
+private:
+    ParameterHistory& history;
+};
+
+void PluginEditor::BarButton::paintButton(juce::Graphics& g, bool highlighted, bool down)
+{
+    const auto bounds = getLocalBounds().toFloat();
+    const float radius = bounds.getHeight() * 0.18f;
+    g.setColour(juce::Colours::black.withAlpha(0.45f));
+    g.fillRoundedRectangle(bounds.translated(0.0f, 1.0f), radius);
+    g.setColour(down ? juce::Colour(0xff1b1b1c) : (highlighted ? juce::Colour(0xff2e2f31) : juce::Colour(0xff252627)));
+    g.fillRoundedRectangle(bounds.reduced(0.5f), radius);
+    g.setColour(engrave.withAlpha(isEnabled() ? 0.92f : 0.3f));
+    g.setFont(juce::Font(bounds.getHeight() * 0.46f, juce::Font::bold));
+    g.drawFittedText(getButtonText(), getLocalBounds().reduced(juce::roundToInt(bounds.getHeight() * 0.25f), 0),
+                     juce::Justification::centred, 1, 0.8f);
+}
 
 PluginEditor::PluginEditor(LindirGBusAudioProcessor& owner)
     : AudioProcessorEditor(owner), processor(owner)
@@ -109,6 +147,33 @@ PluginEditor::PluginEditor(LindirGBusAudioProcessor& owner)
     legacyAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
         processor.getState().apvts, ParameterIDs::model, legacy);
 
+    // Undo, redo, A/B, and presets along the bottom.
+    undoButton.setTooltip("Undo the last change (Cmd+Z).");
+    redoButton.setTooltip("Redo (Shift+Cmd+Z).");
+    compareButton.setTooltip("Switch between two settings, A and B. Each is kept with the session.");
+    presetButton.setTooltip("Load, save, or delete a preset.");
+    undoButton.onClick = [this] { undo(); };
+    redoButton.onClick = [this] { redo(); };
+    compareButton.onClick = [this]
+    {
+        processor.getCompare().toggle();
+        refreshBar();
+    };
+    compareCopyButton.onClick = [this]
+    {
+        processor.getCompare().copyActiveToOther();
+        refreshBar();
+    };
+    presetButton.onClick = [this] { showPresetMenu(); };
+
+    for (auto* button : { &undoButton, &redoButton, &compareButton, &compareCopyButton, &presetButton })
+        addAndMakeVisible(*button);
+
+    activity = std::make_unique<ActivityListener>(processor.getHistory());
+    addMouseListener(activity.get(), true);
+    setWantsKeyboardFocus(true);
+    refreshBar();
+
     // Read the saved width first: setting the limits resizes the editor, and
     // resized() writes the width back to the session.
     const auto& session = processor.getState().apvts.state;
@@ -131,6 +196,7 @@ PluginEditor::PluginEditor(LindirGBusAudioProcessor& owner)
 PluginEditor::~PluginEditor()
 {
     stopTimer();
+    removeMouseListener(activity.get());
     setLookAndFeel(nullptr);
 }
 
@@ -194,6 +260,8 @@ void PluginEditor::refreshMeters(bool snap)
 void PluginEditor::timerCallback()
 {
     refreshMeters();
+    processor.getHistory().poll(nowMs(), processor.isHostPlaying());
+    refreshBar();
 
     const bool missing = processor.getState().getSidechainSource() == SidechainSource::external
                          && ! processor.isSidechainConnected();
@@ -343,7 +411,154 @@ void PluginEditor::resized()
     externalKey.setBounds(scaled(juce::Rectangle<float>(34.0f, 34.0f).withCentre({ centreColumn, keyTop + 34.0f })));
     autoFade.setBounds(scaled(juce::Rectangle<float>(50.0f, 50.0f).withCentre({ rightColumn, fadeTop + 40.0f })));
     legacy.setBounds(scaled(juce::Rectangle<float>(28.0f, 28.0f).withCentre({ centreColumn, fadeTop + 32.0f })));
+
+    // The bar: undo and redo, the A/B pair, then presets in what is left.
+    float x = 26.0f;
+    const auto place = [&](juce::Button& button, float width, float gapAfter)
+    {
+        button.setBounds(scaled({ x, barTop, width, barHeight }));
+        x += width + gapAfter;
+    };
+    place(undoButton, 46.0f, 4.0f);
+    place(redoButton, 46.0f, 12.0f);
+    place(compareButton, 28.0f, 4.0f);
+    place(compareCopyButton, 40.0f, 12.0f);
+    place(presetButton, 334.0f - x, 0.0f);
     texture = {};
+}
+
+void PluginEditor::refreshBar()
+{
+    auto& history = processor.getHistory();
+
+    if (undoButton.isEnabled() != history.canUndo())
+        undoButton.setEnabled(history.canUndo());
+
+    if (redoButton.isEnabled() != history.canRedo())
+        redoButton.setEnabled(history.canRedo());
+
+    const auto slot = processor.getCompare().active();
+    const juce::String from = CompareSlots::name(slot);
+    const juce::String to = CompareSlots::name(CompareSlots::other(slot));
+
+    if (compareButton.getButtonText() != from)
+    {
+        compareButton.setButtonText(from);
+        compareCopyButton.setButtonText(from + ">" + to);
+        compareCopyButton.setTooltip("Copy " + from + " to " + to + ".");
+    }
+
+    const auto name = processor.getPresetName();
+    const juce::String text = name.isNotEmpty() ? name : juce::String("PRESETS");
+
+    if (presetButton.getButtonText() != text)
+        presetButton.setButtonText(text);
+}
+
+bool PluginEditor::undo()
+{
+    const bool moved = processor.getHistory().undo(nowMs());
+    refreshBar();
+    return moved;
+}
+
+bool PluginEditor::redo()
+{
+    const bool moved = processor.getHistory().redo(nowMs());
+    refreshBar();
+    return moved;
+}
+
+bool PluginEditor::keyPressed(const juce::KeyPress& key)
+{
+    processor.getHistory().noteUserActivity(nowMs());
+    const auto modifiers = key.getModifiers();
+    const bool z = key.getKeyCode() == 'z' || key.getKeyCode() == 'Z';
+
+    if (z && modifiers.isCommandDown() && ! modifiers.isAltDown())
+    {
+        if (modifiers.isShiftDown())
+            redo();
+        else
+            undo();
+
+        return true;
+    }
+
+    return false;
+}
+
+void PluginEditor::showPresetMenu()
+{
+    auto& library = processor.getPresets();
+    const auto current = processor.getPresetName();
+    const auto names = library.names();
+    juce::PopupMenu menu;
+
+    if (names.isEmpty())
+        menu.addItem("No saved presets", false, false, [] {});
+
+    for (const auto& name : names)
+        menu.addItem(name, true, name == current, [this, name]
+                     {
+                         processor.loadPreset(name);
+                         refreshBar();
+                     });
+
+    menu.addSeparator();
+
+    if (current.isNotEmpty())
+        menu.addItem("Save \"" + current + "\"", [this, current] { processor.savePreset(current); });
+
+    menu.addItem("Save As...", [this] { askPresetName(); });
+
+    if (current.isNotEmpty() && library.exists(current))
+        menu.addItem("Delete \"" + current + "\"", [this, current]
+                     {
+                         processor.getPresets().remove(current);
+                         refreshBar();
+                     });
+
+    menu.addSeparator();
+    menu.addItem("Default Settings", [this]
+                 {
+                     processor.loadDefaultState();
+                     refreshBar();
+                 });
+    menu.addItem("Show Preset Folder", [this]
+                 {
+                     auto folder = processor.getPresets().folder();
+                     folder.createDirectory();
+                     folder.revealToUser();
+                 });
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&presetButton));
+}
+
+void PluginEditor::askPresetName()
+{
+    auto* window = new juce::AlertWindow("Save Preset", "Name for this preset:", juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor("name", processor.getPresetName());
+    window->addButton("Save", 1, juce::KeyPress(juce::KeyPress::returnKey));
+    window->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+
+    juce::Component::SafePointer<PluginEditor> safe(this);
+    window->enterModalState(true, juce::ModalCallbackFunction::create([safe, window](int result)
+                                                                      {
+                                                                          if (result == 1 && safe != nullptr)
+                                                                          {
+                                                                              const auto name = window->getTextEditorContents("name").trim();
+
+                                                                              if (name.isNotEmpty() && ! safe->processor.savePreset(name))
+                                                                                  juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                                                                                                                         "Save Preset",
+                                                                                                                         "The preset could not be written to "
+                                                                                                                             + safe->processor.getPresets().folder().getFullPathName());
+
+                                                                              safe->refreshBar();
+                                                                          }
+                                                                      }),
+                            true);
 }
 
 } // namespace lindirg
