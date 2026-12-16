@@ -76,7 +76,8 @@ private:
         juce::String caption;
         juce::Point<float> centre; // base units
         std::vector<Legend> legends;
-        int dots = 11;
+        int dots = 11; // evenly spaced
+        std::vector<float> marks; // further dots, 0..1 along the travel
         std::unique_ptr<juce::Slider> slider;
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     };
@@ -84,8 +85,9 @@ private:
     void timerCallback() override;
     void addKnob(const char* parameterId, const juce::String& caption, juce::Point<float> centre,
                  const juce::String& tooltip, std::vector<Legend> legends = {}, int dots = 11,
-                 const juce::String& suffix = {});
+                 const juce::String& suffix = {}, std::vector<float> marks = {});
     std::vector<Legend> legendsAt(const char* parameterId, std::initializer_list<std::pair<float, const char*>> values) const;
+    std::vector<float> marksAt(const char* parameterId, std::initializer_list<float> values) const;
     void paintKnobScale(juce::Graphics&, const Knob&, float scale) const;
     void paintSection(juce::Graphics&, juce::Rectangle<float> frame, const juce::String& title, float scale) const;
     void buildTexture();

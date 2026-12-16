@@ -24,6 +24,11 @@ inline const juce::Identifier valueProperty { "value" };
 
 bool covers(const juce::String& parameterID);
 
+// A copy of the snapshot with attackMs and releaseS added from its stepped
+// attack and release when it was made before v0.3.5. apply() and matches()
+// read snapshots through this, so older presets and A/B slots keep their times.
+juce::ValueTree upgraded(const juce::ValueTree& snapshot);
+
 juce::ValueTree capture(juce::AudioProcessorValueTreeState& state);
 
 // Writes the snapshot into the parameters, with a change gesture around each

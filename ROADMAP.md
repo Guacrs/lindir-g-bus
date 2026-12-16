@@ -17,6 +17,7 @@ Shipped:
 - v0.3.2 an Extended switch: 1.5:1, 3:1, 20:1, and limit ratios, a 20 ms attack, 0.4 and 0.8 s releases, and a Range control that caps the reduction. Off by default, so the console's switch positions stay as they are
 - v0.3.3 stereo detection modes: the console's dominant link, summed, dual mono, and mid/side
 - v0.3.4 an optional, very low console noise floor, off by default
+- v0.3.5 attack and release turn smoothly, 0.1 to 30 ms and 0.1 to 1.2 s with Auto at the top, in place of the stepped switches, with the console's and the extended times marked on the knobs. Older sessions and presets keep the times their switches were on
 
 Planned: nothing at the moment. Every upgrade from the December 2026 review is in, except two. The Bus+'s faster Auto release (50 ms / 6 s) is left out, because the console's own Auto here, 43 ms / 5.1 s, is already that fast. The dataset fit and the previews below need work outside the code.
 

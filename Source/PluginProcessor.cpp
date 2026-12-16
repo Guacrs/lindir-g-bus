@@ -58,14 +58,11 @@ CompressorSettings LindirGBusAudioProcessor::settingsFromState() const noexcept
     settings.parallelMix = state.isParallelMix();
     settings.stereoMode = static_cast<StereoMode>(state.getStereoModeIndex());
 
-    // Extended swaps in its own ratio, attack, and release, and turns Range on.
+    // Extended swaps in its own ratio and turns Range on. Attack and release
+    // are continuous from v0.3.5 and the same knobs either way.
     if (state.isExtended())
     {
         settings.ratio = extendedRatioValues[state.getExtendedRatioIndex()];
-        settings.attackMs = extendedAttackMs[state.getExtendedAttackIndex()];
-        const int release = state.getExtendedReleaseIndex();
-        settings.autoRelease = release == extendedReleaseAutoIndex;
-        settings.releaseSeconds = settings.autoRelease ? Ballistics::autoFastRelease : extendedReleaseSeconds[release];
         settings.rangeDb = state.getRangeDb();
     }
     return settings;
@@ -530,11 +527,7 @@ void LindirGBusAudioProcessor::setExtended(bool on)
     };
 
     if (on && ! state.isExtended())
-    {
         set(ParameterIDs::extendedRatio, static_cast<float>(extendedRatioForConsole[state.getRatioIndex()]));
-        set(ParameterIDs::extendedAttack, static_cast<float>(extendedAttackForConsole[state.getAttackIndex()]));
-        set(ParameterIDs::extendedRelease, static_cast<float>(extendedReleaseForConsole[state.getReleaseIndex()]));
-    }
 
     set(ParameterIDs::extended, on ? 1.0f : 0.0f);
 }

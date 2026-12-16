@@ -22,11 +22,9 @@ public:
     float getThresholdDb() const noexcept;
     int getRatioIndex() const noexcept;
     float getRatio() const noexcept;
-    int getAttackIndex() const noexcept;
-    float getAttackMs() const noexcept;
-    int getReleaseIndex() const noexcept;
+    float getAttackMs() const noexcept; // 0.1 to 30 ms
     bool isAutoRelease() const noexcept;
-    float getReleaseSeconds() const noexcept;
+    float getReleaseSeconds() const noexcept; // 0.1 to 1.2 s, 0 when Auto
     float getMakeupDb() const noexcept;
     float getMix() const noexcept; // 0..1
     float getSidechainFilterHz() const noexcept; // 0 when off, else 20 to 500 Hz
@@ -42,8 +40,6 @@ public:
     bool isParallelMix() const noexcept;
     bool isExtended() const noexcept;
     int getExtendedRatioIndex() const noexcept;
-    int getExtendedAttackIndex() const noexcept;
-    int getExtendedReleaseIndex() const noexcept;
     float getRangeDb() const noexcept; // 0 when Off
     int getStereoModeIndex() const noexcept; // 0 Linked, 1 Summed, 2 Dual Mono, 3 Mid/Side
     bool isNoiseOn() const noexcept;
@@ -57,8 +53,6 @@ private:
 
     std::atomic<float>* threshold = nullptr;
     std::atomic<float>* ratio = nullptr;
-    std::atomic<float>* attack = nullptr;
-    std::atomic<float>* release = nullptr;
     std::atomic<float>* makeup = nullptr;
     std::atomic<float>* mix = nullptr;
     std::atomic<float>* sidechainFilter = nullptr;
@@ -74,11 +68,11 @@ private:
     std::atomic<float>* mixMode = nullptr;
     std::atomic<float>* extended = nullptr;
     std::atomic<float>* extendedRatio = nullptr;
-    std::atomic<float>* extendedAttack = nullptr;
-    std::atomic<float>* extendedRelease = nullptr;
     std::atomic<float>* range = nullptr;
     std::atomic<float>* stereoMode = nullptr;
     std::atomic<float>* noise = nullptr;
+    std::atomic<float>* attackTime = nullptr;
+    std::atomic<float>* releaseTime = nullptr;
 };
 
 } // namespace lindirg

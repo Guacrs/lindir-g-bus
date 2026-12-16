@@ -4,6 +4,7 @@
 #include "StateSnapshot.h"
 
 #include "ParameterHistory.h"
+#include "TimeControls.h"
 
 #include <cmath>
 
@@ -58,10 +59,22 @@ juce::ValueTree capture(juce::AudioProcessorValueTreeState& state)
     return snapshot;
 }
 
-bool apply(juce::AudioProcessorValueTreeState& state, const juce::ValueTree& snapshot)
+juce::ValueTree upgraded(const juce::ValueTree& snapshot)
 {
     if (! snapshot.hasType(type))
+        return snapshot;
+
+    auto copy = snapshot.createCopy();
+    TimeControls::addMissing(copy, valueType, idProperty, valueProperty);
+    return copy;
+}
+
+bool apply(juce::AudioProcessorValueTreeState& state, const juce::ValueTree& stored)
+{
+    if (! stored.hasType(type))
         return false;
+
+    const auto snapshot = upgraded(stored);
 
     forEachCovered(state, [&snapshot] (juce::RangedAudioParameter& parameter) {
         const float target = targetFor(parameter, snapshot);
@@ -77,10 +90,12 @@ bool apply(juce::AudioProcessorValueTreeState& state, const juce::ValueTree& sna
     return true;
 }
 
-bool matches(juce::AudioProcessorValueTreeState& state, const juce::ValueTree& snapshot)
+bool matches(juce::AudioProcessorValueTreeState& state, const juce::ValueTree& stored)
 {
-    if (! snapshot.hasType(type))
+    if (! stored.hasType(type))
         return false;
+
+    const auto snapshot = upgraded(stored);
 
     bool same = true;
 

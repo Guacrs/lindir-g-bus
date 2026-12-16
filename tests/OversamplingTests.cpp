@@ -172,8 +172,8 @@ TEST_CASE("Oversampling reads a high-frequency peak that falls between samples")
         LindirGBusAudioProcessor processor;
         testing::prepare(processor, 2, 48000.0, 480);
         testing::setParameter(processor, ids::threshold, -20.0f);
-        testing::setParameter(processor, ids::attack, 2.0f);
-        testing::setParameter(processor, ids::release, 1.0f);
+        testing::setParameter(processor, ids::attackTime, 1.0f);
+        testing::setParameter(processor, ids::releaseTime, 0.3f);
         settleOn(processor, index);
         renderSine(processor, 12000.0, 1.0f, 100, 480, 48000.0, twoPi / 8.0);
         return processor.getGainReductionDb();
@@ -254,7 +254,7 @@ TEST_CASE("With oversampling, one large block renders the same as small ones")
     {
         LindirGBusAudioProcessor processor;
         testing::setParameter(processor, ids::threshold, -25.0f);
-        testing::setParameter(processor, ids::attack, 1.0f);
+        testing::setParameter(processor, ids::attackTime, 0.3f);
         testing::setParameter(processor, ids::oversampling, 2.0f);
         testing::prepare(processor, 2, 48000.0, 64); // the first prepare picks up 4x straight away
         REQUIRE(processor.getActiveOversampling() == 2);
@@ -277,7 +277,7 @@ TEST_CASE("Mono with 4x oversampling compresses its one channel")
     LindirGBusAudioProcessor processor;
     testing::prepare(processor, 1, 44100.0, 441);
     testing::setParameter(processor, ids::threshold, -20.0f);
-    testing::setParameter(processor, ids::attack, 2.0f);
+    testing::setParameter(processor, ids::attackTime, 1.0f);
     settleOn(processor, 2);
 
     juce::MidiBuffer midi;

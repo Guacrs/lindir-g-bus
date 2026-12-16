@@ -56,7 +56,7 @@ TEST_CASE("Editor builds every control, and switches step like the console")
         const char* id;
         int steps;
     } expected[] = {
-        { ids::threshold, 0 }, { ids::ratio, 3 },  { ids::attack, 6 },          { ids::release, 5 },
+        { ids::threshold, 0 }, { ids::ratio, 3 },  { ids::attackTime, 0 },      { ids::releaseTime, 0 },
         { ids::makeup, 0 },    { ids::mix, 0 },    { ids::sidechainHighPass, 0 }, { ids::fadeRate, 0 },
         { ids::oversampling, 3 }, { ids::headroom, 8 },
     };
@@ -78,8 +78,8 @@ TEST_CASE("Editor builds every control, and switches step like the console")
     auto* threshold = editor->findKnob(ids::threshold);
     CHECK(threshold->getTextFromValue(-12.0) == "-12.0 dB");
 
-    testing::setParameter(processor, ids::release, 4.0f);
-    CHECK(editor->findKnob(ids::release)->getTextFromValue(editor->findKnob(ids::release)->getValue()) == "Auto");
+    testing::setParameter(processor, ids::releaseTime, lindirg::releaseTimeAuto);
+    CHECK(editor->findKnob(ids::releaseTime)->getTextFromValue(editor->findKnob(ids::releaseTime)->getValue()) == "Auto");
 }
 
 TEST_CASE("Editor resizes at a fixed aspect and keeps its width in the session")

@@ -35,7 +35,7 @@ void compressHeavily(LindirGBusAudioProcessor& processor)
 {
     testing::setParameter(processor, ids::threshold, -40.0f);
     testing::setParameter(processor, ids::ratio, 2.0f); // 10:1
-    testing::setParameter(processor, ids::attack, 0.0f);
+    testing::setParameter(processor, ids::attackTime, 0.1f);
     testing::setParameter(processor, ids::makeup, 12.0f);
 }
 } // namespace
@@ -161,8 +161,8 @@ TEST_CASE("Mix at 50% blends dry and compressed linearly")
     testing::prepare(processor, 2, 48000.0, 480);
     testing::setParameter(processor, ids::threshold, -20.0f);
     testing::setParameter(processor, ids::ratio, 1.0f);
-    testing::setParameter(processor, ids::attack, 2.0f);
-    testing::setParameter(processor, ids::release, 1.0f);
+    testing::setParameter(processor, ids::attackTime, 1.0f);
+    testing::setParameter(processor, ids::releaseTime, 0.3f);
     testing::setParameter(processor, ids::mix, 50.0f);
     processor.prepareToPlay(48000.0, 480);
 
@@ -185,7 +185,7 @@ TEST_CASE("Mono layout compresses its one channel")
     LindirGBusAudioProcessor processor;
     testing::prepare(processor, 1, 48000.0, 480);
     testing::setParameter(processor, ids::threshold, -20.0f);
-    testing::setParameter(processor, ids::attack, 2.0f);
+    testing::setParameter(processor, ids::attackTime, 1.0f);
 
     juce::AudioBuffer<float> buffer(1, 480);
 
@@ -206,8 +206,8 @@ TEST_CASE("Session state round-trips and records the schema version")
         LindirGBusAudioProcessor processor;
         testing::setParameter(processor, ids::threshold, -17.5f);
         testing::setParameter(processor, ids::ratio, 2.0f);
-        testing::setParameter(processor, ids::attack, 5.0f);
-        testing::setParameter(processor, ids::release, 2.0f);
+        testing::setParameter(processor, ids::attackTime, 30.0f);
+        testing::setParameter(processor, ids::releaseTime, 0.6f);
         testing::setParameter(processor, ids::makeup, 4.5f);
         testing::setParameter(processor, ids::mix, 70.0f);
         testing::setParameter(processor, ids::sidechainHighPass, 150.0f);
@@ -262,7 +262,7 @@ TEST_CASE("A session that does not name a parameter opens it at its default")
 {
     LindirGBusAudioProcessor processor;
     testing::setParameter(processor, ids::makeup, 9.0f);
-    testing::setParameter(processor, ids::release, 0.0f);
+    testing::setParameter(processor, ids::releaseTime, 0.1f);
 
     juce::XmlElement xml("LindirGBus");
     auto* threshold = xml.createNewChildElement("PARAM");
@@ -312,7 +312,8 @@ TEST_CASE("Fast automation of every parameter stays finite and bounded")
     juce::AudioBuffer<float> buffer(2, 64);
     const char* parameterIds[] = { ids::threshold, ids::ratio, ids::attack, ids::release, ids::makeup,
                                    ids::mix, ids::sidechainFilter, ids::sidechainSource, ids::model,
-                                   ids::fadeRate, ids::oversampling, ids::headroom, ids::sidechainHighPass };
+                                   ids::fadeRate, ids::oversampling, ids::headroom, ids::sidechainHighPass,
+                                   ids::attackTime, ids::releaseTime };
 
     for (int index = 0; index < 4000; ++index)
     {

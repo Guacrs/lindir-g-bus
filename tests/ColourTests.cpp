@@ -104,8 +104,8 @@ std::vector<float> settledTone(const Setup& setup, float amplitudeDb, std::vecto
     LindirGBusAudioProcessor processor;
     testing::prepare(processor, 2, rate, blockSize);
     testing::setParameter(processor, ids::threshold, setup.thresholdDb);
-    testing::setParameter(processor, ids::attack, 5.0f);  // 30 ms
-    testing::setParameter(processor, ids::release, 3.0f); // 1.2 s
+    testing::setParameter(processor, ids::attackTime, 30.0f);  // 30 ms
+    testing::setParameter(processor, ids::releaseTime, 1.2f); // 1.2 s
     testing::setParameter(processor, ids::mix, setup.mix);
     testing::setParameter(processor, ids::headroom, headroomIndex(setup.headroomDb));
     long long position = 0;
