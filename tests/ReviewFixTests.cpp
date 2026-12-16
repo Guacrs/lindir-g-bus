@@ -77,7 +77,7 @@ TEST_CASE("A buffer-size change keeps the fade and the gain reduction")
     LindirGBusAudioProcessor processor;
     testing::prepare(processor, 2, 48000.0, 480);
     testing::setParameter(processor, ids::threshold, -30.0f);
-    testing::setParameter(processor, ids::release, 3.0f); // 1.2 s
+    testing::setParameter(processor, ids::releaseTime, 1.2f); // 1.2 s
     testing::setParameter(processor, ids::fadeRate, 2.0f);
     runSquare(processor, 1.0f, 50);
     const float reductionBefore = processor.getGainReductionDb();
@@ -106,7 +106,7 @@ TEST_CASE("A single Inf or NaN sample does not latch the gain")
             testing::prepare(processor, 2, 48000.0, 480);
             testing::setParameter(processor, ids::model, static_cast<float>(model));
             testing::setParameter(processor, ids::threshold, -20.0f);
-            testing::setParameter(processor, ids::release, 0.0f); // 0.1 s
+            testing::setParameter(processor, ids::releaseTime, 0.1f); // 0.1 s
 
             juce::MidiBuffer midi;
             juce::AudioBuffer<float> buffer(2, 480);
@@ -295,8 +295,8 @@ TEST_CASE("The meter peak holds a short burst until the editor reads it")
     LindirGBusAudioProcessor processor;
     testing::prepare(processor, 2, 48000.0, 480);
     testing::setParameter(processor, ids::threshold, -30.0f);
-    testing::setParameter(processor, ids::attack, 0.0f);
-    testing::setParameter(processor, ids::release, 0.0f);
+    testing::setParameter(processor, ids::attackTime, 0.1f);
+    testing::setParameter(processor, ids::releaseTime, 0.1f);
     processor.takeGainReductionPeakDb();
 
     runSquare(processor, 1.0f, 1);  // a 10 ms hit
@@ -387,7 +387,7 @@ TEST_CASE("Session loads saves and automation from another thread while audio ru
     testing::prepare(processor, 2, 48000.0, 128);
 
     const auto sessionA = sessionWith({ { ids::threshold, -30.0f }, { ids::ratio, 2.0f }, { ids::makeup, 6.0f },
-                                        { ids::release, 4.0f }, { ids::autoFade, 1.0f }, { ids::fadeRate, 1.0f } });
+                                        { ids::releaseTime, lindirg::releaseTimeAuto }, { ids::autoFade, 1.0f }, { ids::fadeRate, 1.0f } });
     const auto sessionB = sessionWith({ { ids::threshold, -5.0f }, { ids::ratio, 0.0f }, { ids::model, 1.0f },
                                         { ids::mix, 40.0f }, { ids::bypass, 1.0f } });
 
@@ -422,7 +422,7 @@ TEST_CASE("Session loads saves and automation from another thread while audio ru
     juce::Random random(11);
     const char* parameterIds[] = { ids::threshold, ids::ratio, ids::attack, ids::release, ids::makeup, ids::mix,
                                    ids::sidechainFilter, ids::model, ids::autoFade, ids::fadeRate, ids::bypass,
-                                   ids::sidechainHighPass };
+                                   ids::sidechainHighPass, ids::attackTime, ids::releaseTime };
 
     for (int round = 0; round < 300; ++round)
     {

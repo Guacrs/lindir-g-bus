@@ -3,6 +3,8 @@
 
 #include "PluginState.h"
 
+#include "TimeControls.h"
+
 #include <cmath>
 
 namespace lindirg
@@ -25,8 +27,6 @@ PluginState::PluginState(juce::AudioProcessor& processor)
 {
     threshold = apvts.getRawParameterValue(ParameterIDs::threshold);
     ratio = apvts.getRawParameterValue(ParameterIDs::ratio);
-    attack = apvts.getRawParameterValue(ParameterIDs::attack);
-    release = apvts.getRawParameterValue(ParameterIDs::release);
     makeup = apvts.getRawParameterValue(ParameterIDs::makeup);
     mix = apvts.getRawParameterValue(ParameterIDs::mix);
     sidechainFilter = apvts.getRawParameterValue(ParameterIDs::sidechainFilter);
@@ -42,11 +42,11 @@ PluginState::PluginState(juce::AudioProcessor& processor)
     mixMode = apvts.getRawParameterValue(ParameterIDs::mixMode);
     extended = apvts.getRawParameterValue(ParameterIDs::extended);
     extendedRatio = apvts.getRawParameterValue(ParameterIDs::extendedRatio);
-    extendedAttack = apvts.getRawParameterValue(ParameterIDs::extendedAttack);
-    extendedRelease = apvts.getRawParameterValue(ParameterIDs::extendedRelease);
     range = apvts.getRawParameterValue(ParameterIDs::range);
     stereoMode = apvts.getRawParameterValue(ParameterIDs::stereoMode);
     noise = apvts.getRawParameterValue(ParameterIDs::noise);
+    attackTime = apvts.getRawParameterValue(ParameterIDs::attackTime);
+    releaseTime = apvts.getRawParameterValue(ParameterIDs::releaseTime);
 
     apvts.state.setProperty("schemaVersion", schemaVersion, nullptr);
 }
@@ -70,13 +70,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
 
     parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID { ParameterIDs::attack, 1 },
-        "Attack",
+        "Attack (old steps)",
         names(attackNames, attackCount),
         attackDefaultIndex));
 
     parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID { ParameterIDs::release, 1 },
-        "Release",
+        "Release (old steps)",
         names(releaseNames, releaseCount),
         releaseDefaultIndex));
 
@@ -198,13 +198,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
 
     parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID { ParameterIDs::extendedAttack, 7 },
-        "Attack (Extended)",
+        "Attack (Extended, old steps)",
         names(extendedAttackNames, extendedAttackCount),
         extendedAttackDefaultIndex));
 
     parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID { ParameterIDs::extendedRelease, 7 },
-        "Release (Extended)",
+        "Release (Extended, old steps)",
         names(extendedReleaseNames, extendedReleaseCount),
         extendedReleaseAutoIndex));
 
@@ -240,6 +240,28 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
         "Noise",
         false));
 
+    // v0.3.5, appended. Continuous attack and release in place of the four
+    // stepped controls above, in Extended or not.
+    parameters.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { ParameterIDs::attackTime, 10 },
+        "Attack",
+        TimeControls::attackRange(),
+        attackTimeDefault,
+        juce::AudioParameterFloatAttributes()
+            .withLabel("ms")
+            .withStringFromValueFunction([](float value, int) { return TimeControls::attackText(value); })
+            .withValueFromStringFunction([](const juce::String& text) { return TimeControls::attackFromText(text); })));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { ParameterIDs::releaseTime, 10 },
+        "Release",
+        TimeControls::releaseRange(),
+        releaseTimeDefault,
+        juce::AudioParameterFloatAttributes()
+            .withLabel("s")
+            .withStringFromValueFunction([](float value, int) { return TimeControls::releaseText(value); })
+            .withValueFromStringFunction([](const juce::String& text) { return TimeControls::releaseFromText(text); })));
+
     return { parameters.begin(), parameters.end() };
 }
 
@@ -261,15 +283,20 @@ static float toTenthDb(float value) noexcept
 float PluginState::getThresholdDb() const noexcept { return toTenthDb(threshold->load(std::memory_order_relaxed)); }
 int PluginState::getRatioIndex() const noexcept { return choiceIndex(ratio, ratioCount); }
 float PluginState::getRatio() const noexcept { return ratioValues[getRatioIndex()]; }
-int PluginState::getAttackIndex() const noexcept { return choiceIndex(attack, attackCount); }
-float PluginState::getAttackMs() const noexcept { return attackMs[getAttackIndex()]; }
-int PluginState::getReleaseIndex() const noexcept { return choiceIndex(release, releaseCount); }
-bool PluginState::isAutoRelease() const noexcept { return getReleaseIndex() == releaseAutoIndex; }
+float PluginState::getAttackMs() const noexcept
+{
+    return TimeControls::roundAttackMs(attackTime->load(std::memory_order_relaxed));
+}
+
+bool PluginState::isAutoRelease() const noexcept
+{
+    return TimeControls::isAutoRelease(releaseTime->load(std::memory_order_relaxed));
+}
 
 float PluginState::getReleaseSeconds() const noexcept
 {
-    const int index = getReleaseIndex();
-    return index == releaseAutoIndex ? 0.0f : releaseSeconds[index];
+    const float value = releaseTime->load(std::memory_order_relaxed);
+    return TimeControls::isAutoRelease(value) ? 0.0f : TimeControls::roundReleaseSeconds(value);
 }
 
 float PluginState::getMakeupDb() const noexcept { return toTenthDb(makeup->load(std::memory_order_relaxed)); }
@@ -298,8 +325,6 @@ int PluginState::getStereoModeIndex() const noexcept { return choiceIndex(stereo
 bool PluginState::isNoiseOn() const noexcept { return noise->load(std::memory_order_relaxed) >= 0.5f; }
 bool PluginState::isExtended() const noexcept { return extended->load(std::memory_order_relaxed) >= 0.5f; }
 int PluginState::getExtendedRatioIndex() const noexcept { return choiceIndex(extendedRatio, extendedRatioCount); }
-int PluginState::getExtendedAttackIndex() const noexcept { return choiceIndex(extendedAttack, extendedAttackCount); }
-int PluginState::getExtendedReleaseIndex() const noexcept { return choiceIndex(extendedRelease, extendedReleaseCount); }
 
 float PluginState::getRangeDb() const noexcept
 {
@@ -320,7 +345,8 @@ void PluginState::replaceState(const juce::ValueTree& state)
         return;
 
     // A parameter a session does not name opens at its default, except the
-    // model and the sidechain high-pass (below): a session from before it existed opens on the v0.1 engine. The
+    // model, the sidechain high-pass, and attack and release (below): a session
+    // from before the model existed opens on the v0.1 engine. The
     // value is written into the loaded tree before it is applied, so the host
     // hears one load, not a parameter change in the middle of it.
     auto loaded = state.createCopy();
@@ -354,6 +380,10 @@ void PluginState::replaceState(const juce::ValueTree& state)
         highPassParam.setProperty("value", hz, nullptr);
         loaded.appendChild(highPassParam, nullptr);
     }
+
+    // A session from before v0.3.5 keeps the attack and release it was
+    // using, the extended switches' if Extended was on, the console's if not.
+    TimeControls::addMissing(loaded, "PARAM", "id", "value");
 
     if (! namesModel)
     {

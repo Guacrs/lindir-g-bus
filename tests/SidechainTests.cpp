@@ -32,8 +32,8 @@ void compressHard(LindirGBusAudioProcessor& processor)
 {
     testing::setParameter(processor, ids::threshold, -20.0f);
     testing::setParameter(processor, ids::ratio, 1.0f);  // 4:1
-    testing::setParameter(processor, ids::attack, 2.0f); // 1 ms
-    testing::setParameter(processor, ids::release, 1.0f); // 0.3 s
+    testing::setParameter(processor, ids::attackTime, 1.0f); // 1 ms
+    testing::setParameter(processor, ids::releaseTime, 0.3f); // 0.3 s
 }
 } // namespace
 
@@ -112,8 +112,8 @@ TEST_CASE("Sidechain high-pass keeps low end from driving the compressor")
         LindirGBusAudioProcessor processor;
         testing::prepare(processor, 2, rate, block);
         compressHard(processor);
-        testing::setParameter(processor, ids::attack, 5.0f); // 30 ms, so ripple averages out
-        testing::setParameter(processor, ids::release, 3.0f); // 1.2 s
+        testing::setParameter(processor, ids::attackTime, 30.0f); // 30 ms, so ripple averages out
+        testing::setParameter(processor, ids::releaseTime, 1.2f); // 1.2 s
         testing::setParameter(processor, ids::sidechainHighPass, filterHz);
 
         juce::AudioBuffer<float> buffer(2, 96000);

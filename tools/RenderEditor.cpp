@@ -38,7 +38,7 @@ int main(int argc, char* argv[])
     lindirg::LindirGBusAudioProcessor processor;
     setParameter(processor, lindirg::ParameterIDs::threshold, -20.0f);
     setParameter(processor, lindirg::ParameterIDs::ratio, 1.0f);  // 4:1
-    setParameter(processor, lindirg::ParameterIDs::attack, 5.0f); // 30 ms
+    setParameter(processor, lindirg::ParameterIDs::attackTime, 30.0f);
     setParameter(processor, lindirg::ParameterIDs::makeup, 3.0f);
     setParameter(processor, lindirg::ParameterIDs::sidechainHighPass, 90.0f);
 

@@ -39,13 +39,18 @@ ParameterHistory::~ParameterHistory()
 bool ParameterHistory::isUndoable(const juce::String& parameterID)
 {
     // Bypass and the auto-fade are performance switches, oversampling is a
-    // quality setting that changes the latency, and scFilter no longer drives
-    // anything. None of them is undone, compared, or stored in a preset.
+    // quality setting that changes the latency, and scFilter and the stepped
+    // attack and release no longer drive anything. None of them is undone,
+    // compared, or stored in a preset.
     static const char* const excluded[] = {
         ParameterIDs::bypass,
         ParameterIDs::autoFade,
         ParameterIDs::oversampling,
-        ParameterIDs::sidechainFilter
+        ParameterIDs::sidechainFilter,
+        ParameterIDs::attack,
+        ParameterIDs::release,
+        ParameterIDs::extendedAttack,
+        ParameterIDs::extendedRelease
     };
 
     for (const char* id : excluded)

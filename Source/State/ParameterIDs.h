@@ -11,6 +11,9 @@ namespace ParameterIDs
 // older session still opens.
 inline constexpr const char* threshold = "threshold";
 inline constexpr const char* ratio = "ratio";
+// The stepped attack and release of v0.1 to v0.3.4. Replaced in v0.3.5 by
+// attackMs and releaseS, they stay in the layout so older sessions and
+// presets still load, but no longer drive anything.
 inline constexpr const char* attack = "attack";
 inline constexpr const char* release = "release";
 inline constexpr const char* makeup = "makeup";
@@ -35,6 +38,7 @@ inline constexpr const char* mixMode = "mixMode";
 // v0.3.2, appended.
 inline constexpr const char* extended = "extended";
 inline constexpr const char* extendedRatio = "extRatio";
+// Replaced in v0.3.5 like attack and release above.
 inline constexpr const char* extendedAttack = "extAttack";
 inline constexpr const char* extendedRelease = "extRelease";
 inline constexpr const char* range = "range";
@@ -42,6 +46,10 @@ inline constexpr const char* range = "range";
 inline constexpr const char* stereoMode = "stereoMode";
 // v0.3.4, appended.
 inline constexpr const char* noise = "noise";
+// v0.3.5, appended. Continuous attack and release, in place of the stepped
+// attack, release, extAttack, and extRelease.
+inline constexpr const char* attackTime = "attackMs";
+inline constexpr const char* releaseTime = "releaseS";
 } // namespace ParameterIDs
 
 // Engine. A session without the model parameter was saved by v0.1 and opens
@@ -67,7 +75,9 @@ inline constexpr float fadeRateMax = 60.0f;
 inline constexpr float fadeRateDefault = 10.0f;
 
 // Stepped controls, in parameter order. The values are the console's
-// switch positions.
+// switch positions. Attack and release are continuous from v0.3.5; their
+// steps here are what older sessions and presets saved, and the marks on the
+// knobs.
 inline constexpr float ratioValues[] = { 2.0f, 4.0f, 10.0f };
 inline constexpr const char* ratioNames[] = { "2:1", "4:1", "10:1" };
 inline constexpr int ratioCount = 3;
@@ -142,6 +152,22 @@ inline constexpr int extendedReleaseCount = 7;
 inline constexpr int extendedReleaseAutoIndex = 6;
 inline constexpr int extendedReleaseForConsole[] = { 0, 1, 3, 5, 6 };
 
+// Continuous attack and release, v0.3.5. Both knobs are logarithmic, so the
+// console's steps sit about where they did. Attack reads in 0.01 ms steps
+// under 1 ms and 0.1 ms steps above, release in 0.01 s steps, so every old
+// switch position is exact. The top of the release knob is Auto, stored as
+// releaseTimeAuto, past the last fixed time.
+inline constexpr float attackTimeMin = 0.1f;
+inline constexpr float attackTimeMax = 30.0f;
+inline constexpr float attackTimeDefault = 10.0f;
+inline constexpr float releaseTimeMin = 0.1f;
+inline constexpr float releaseTimeMax = 1.2f;
+inline constexpr float releaseTimeAuto = 1.5f;
+inline constexpr float releaseTimeDefault = releaseTimeAuto;
+// Share of the release knob's turn for the fixed times. The rest is a detent
+// that snaps to 1.2 s or Auto.
+inline constexpr float releaseFixedSpan = 0.9f;
+
 // Range caps the applied reduction, 1 to 20 dB. The top of the knob is Off.
 inline constexpr float rangeMin = 1.0f;
 inline constexpr float rangeMax = 20.0f;
@@ -153,5 +179,5 @@ inline constexpr const char* stereoModeNames[] = { "Linked", "Summed", "Dual Mon
 inline constexpr int stereoModeCount = 4;
 
 // Session tree property. Bumped whenever a later stage changes what a session holds.
-inline constexpr int schemaVersion = 9;
+inline constexpr int schemaVersion = 10;
 } // namespace lindirg

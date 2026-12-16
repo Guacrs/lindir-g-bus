@@ -86,23 +86,21 @@ PluginEditor::PluginEditor(LindirGBusAudioProcessor& owner)
     addKnob(ParameterIDs::makeup, "MAKE-UP", { right, compressorTop + 54.0f },
             "Gain after the compressor. It goes to the audio VCAs only, so it never changes how hard the compressor works.",
             legendsAt(ParameterIDs::makeup, { { -10.0f, "-10" }, { 5.0f, "+5" }, { 20.0f, "+20" } }), 11, " dB");
-    addKnob(ParameterIDs::attack, "ATTACK  ms", { left, compressorTop + 162.0f },
-            "Attack time constant. In the feedback loop the effective attack is faster: about the setting divided by the ratio.",
-            { { 0.0f, ".1" }, { 0.2f, ".3" }, { 0.4f, "1" }, { 0.6f, "3" }, { 0.8f, "10" }, { 1.0f, "30" } }, 6);
-    addKnob(ParameterIDs::release, "RELEASE  s", { right, compressorTop + 162.0f },
-            "Release time constant. Auto is the console's stacked network: 43 ms after short peaks, up to 5 s after sustained compression.",
-            { { 0.0f, ".1" }, { 0.25f, ".3" }, { 0.5f, ".6" }, { 0.75f, "1.2" }, { 1.0f, "AUTO" } }, 5);
+    // Attack and release turn freely. The marks are the console's switch
+    // positions, and the extended ones, on a logarithmic scale.
+    addKnob(ParameterIDs::attackTime, "ATTACK  ms", { left, compressorTop + 162.0f },
+            "Attack time constant, anywhere from 0.1 to 30 ms. The marks are the console's six positions. In the feedback loop the effective attack is faster: about the setting divided by the ratio.",
+            legendsAt(ParameterIDs::attackTime, { { 0.1f, ".1" }, { 0.3f, ".3" }, { 1.0f, "1" }, { 3.0f, "3" }, { 10.0f, "10" }, { 30.0f, "30" } }),
+            0, "", marksAt(ParameterIDs::attackTime, { 0.1f, 0.3f, 1.0f, 3.0f, 10.0f, 20.0f, 30.0f }));
+    addKnob(ParameterIDs::releaseTime, "RELEASE  s", { right, compressorTop + 162.0f },
+            "Release time constant, anywhere from 0.1 to 1.2 s. At the top, Auto: the console's stacked network, 43 ms after short peaks, up to 5 s after sustained compression.",
+            legendsAt(ParameterIDs::releaseTime, { { 0.1f, ".1" }, { 0.3f, ".3" }, { 0.6f, ".6" }, { 1.2f, "1.2" }, { lindirg::releaseTimeAuto, "AUTO" } }),
+            0, "", marksAt(ParameterIDs::releaseTime, { 0.1f, 0.3f, 0.4f, 0.6f, 0.8f, 1.2f, lindirg::releaseTimeAuto }));
     addKnob(ParameterIDs::ratio, "RATIO", { left, compressorTop + 270.0f },
             "2:1, 4:1, or 10:1. Lower ratios lower the effective threshold and soften the knee, so loudness stays similar.",
             { { 0.0f, "2" }, { 0.5f, "4" }, { 1.0f, "10" } }, 3);
-    // Extended: its own ratio, attack, and release knobs in the same places,
-    // shown instead of the console's while EXT is lit, and Range.
-    addKnob(ParameterIDs::extendedAttack, "ATTACK  ms", { left, compressorTop + 162.0f },
-            "Extended attack: the console's six times and 20 ms.",
-            { { 0.0f, ".1" }, { 1.0f / 6.0f, ".3" }, { 2.0f / 6.0f, "1" }, { 3.0f / 6.0f, "3" }, { 4.0f / 6.0f, "10" }, { 5.0f / 6.0f, "20" }, { 1.0f, "30" } }, 7);
-    addKnob(ParameterIDs::extendedRelease, "RELEASE  s", { right, compressorTop + 162.0f },
-            "Extended release: the console's four times, 0.4 s and 0.8 s, and Auto.",
-            { { 0.0f, ".1" }, { 1.0f / 6.0f, ".3" }, { 3.0f / 6.0f, ".6" }, { 5.0f / 6.0f, "1.2" }, { 1.0f, "AUTO" } }, 7);
+    // Extended: its own ratio knob in the same place, shown instead of the
+    // console's while EXT is lit, and Range.
     addKnob(ParameterIDs::extendedRatio, "RATIO", { left - 20.0f, compressorTop + 270.0f },
             "Extended ratio: 1.5:1, 2:1, 3:1, 4:1, 10:1, 20:1, and Limit (50:1). The extra ratios are not measured on a console; their threshold and knee follow the measured ones.",
             { { 0.0f, "1.5" }, { 1.0f / 6.0f, "2" }, { 2.0f / 6.0f, "3" }, { 3.0f / 6.0f, "4" }, { 4.0f / 6.0f, "10" }, { 5.0f / 6.0f, "20" }, { 1.0f, "LIM" } }, 7);
@@ -164,7 +162,7 @@ PluginEditor::PluginEditor(LindirGBusAudioProcessor& owner)
         processor.getState().apvts, ParameterIDs::autoFade, autoFade);
 
     extendedButton.getProperties().set(KnobLook::lampProperty, "ffd8d8d8");
-    extendedButton.setTooltip("Lit: Extended. Ratio, Attack, and Release gain the positions SSL added in later versions, and Range caps the reduction. Off: the console's switches.");
+    extendedButton.setTooltip("Lit: Extended. Ratio gains the positions SSL added in later versions, and Range caps the reduction. Off: the console's ratio switch. Attack and release turn freely either way.");
     addAndMakeVisible(extendedButton);
     extendedAttachment = std::make_unique<juce::ParameterAttachment>(
         *processor.getState().apvts.getParameter(ParameterIDs::extended),
@@ -258,8 +256,20 @@ std::vector<PluginEditor::Legend> PluginEditor::legendsAt(const char* parameterI
     return result;
 }
 
+std::vector<float> PluginEditor::marksAt(const char* parameterId, std::initializer_list<float> values) const
+{
+    std::vector<float> result;
+
+    if (auto* parameter = processor.getState().apvts.getParameter(parameterId))
+        for (const float value : values)
+            result.push_back(parameter->convertTo0to1(value));
+
+    return result;
+}
+
 void PluginEditor::addKnob(const char* parameterId, const juce::String& caption, juce::Point<float> centre,
-                           const juce::String& tooltip, std::vector<Legend> legends, int dots, const juce::String& suffix)
+                           const juce::String& tooltip, std::vector<Legend> legends, int dots, const juce::String& suffix,
+                           std::vector<float> marks)
 {
     Knob knob;
     knob.parameterId = parameterId;
@@ -267,6 +277,7 @@ void PluginEditor::addKnob(const char* parameterId, const juce::String& caption,
     knob.centre = centre;
     knob.legends = std::move(legends);
     knob.dots = dots;
+    knob.marks = std::move(marks);
     knob.slider = std::make_unique<juce::Slider>(juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox);
     knob.slider->setRotaryParameters(startAngle, endAngle, true);
     knob.slider->setTooltip(tooltip);
@@ -371,9 +382,13 @@ void PluginEditor::paintKnobScale(juce::Graphics& g, const Knob& knob, float sca
     const float dot = std::max(1.2f, 1.6f * scale);
     g.setColour(engrave);
 
+    std::vector<float> positions = knob.marks;
+
     for (int index = 0; index < knob.dots; ++index)
+        positions.push_back(knob.dots > 1 ? static_cast<float>(index) / static_cast<float>(knob.dots - 1) : 0.0f);
+
+    for (const float position : positions)
     {
-        const float position = knob.dots > 1 ? static_cast<float>(index) / static_cast<float>(knob.dots - 1) : 0.0f;
         const auto point = centre.getPointOnCircumference(dotRadius, startAngle + position * (endAngle - startAngle));
         g.fillEllipse(point.x - dot, point.y - dot, dot * 2.0f, dot * 2.0f);
     }
@@ -491,10 +506,8 @@ void PluginEditor::showExtended(bool on)
 
     for (auto& knob : knobs)
     {
-        const bool console = knob.parameterId == ParameterIDs::ratio || knob.parameterId == ParameterIDs::attack
-                             || knob.parameterId == ParameterIDs::release;
-        const bool extra = knob.parameterId == ParameterIDs::extendedRatio || knob.parameterId == ParameterIDs::extendedAttack
-                           || knob.parameterId == ParameterIDs::extendedRelease || knob.parameterId == ParameterIDs::range;
+        const bool console = knob.parameterId == ParameterIDs::ratio;
+        const bool extra = knob.parameterId == ParameterIDs::extendedRatio || knob.parameterId == ParameterIDs::range;
 
         if (console)
             knob.slider->setVisible(! on);

@@ -135,8 +135,8 @@ TEST_CASE("A cutoff between the old steps changes how much the low end drives th
         LindirGBusAudioProcessor processor;
         testing::prepare(processor, 2, 48000.0, 480);
         testing::setParameter(processor, ids::threshold, -20.0f);
-        testing::setParameter(processor, ids::attack, 5.0f);
-        testing::setParameter(processor, ids::release, 3.0f);
+        testing::setParameter(processor, ids::attackTime, 30.0f);
+        testing::setParameter(processor, ids::releaseTime, 1.2f);
         testing::setParameter(processor, ids::sidechainHighPass, cutoff);
         juce::MidiBuffer midi;
         juce::AudioBuffer<float> buffer(2, 480);

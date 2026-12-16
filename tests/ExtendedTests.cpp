@@ -154,29 +154,29 @@ TEST_CASE("With Extended off, the extended controls change nothing, bit-exact")
         REQUIRE(output[index] == reference[index]);
 }
 
-TEST_CASE("Turning Extended on starts from the console switch positions, so the sound does not change")
+TEST_CASE("Turning Extended on starts from the console ratio and keeps attack and release, so the sound does not change")
 {
     for (int ratio = 0; ratio < lindirg::ratioCount; ++ratio)
     {
-        for (int attack = 0; attack < 6; ++attack)
+        for (const float attack : { 0.1f, 2.2f, 30.0f })
         {
-            for (int release = 0; release <= lindirg::releaseAutoIndex; ++release)
+            for (const float release : { 0.1f, 0.45f, lindirg::releaseTimeAuto })
             {
                 LindirGBusAudioProcessor processor;
                 testing::setParameter(processor, ids::ratio, static_cast<float>(ratio));
-                testing::setParameter(processor, ids::attack, static_cast<float>(attack));
-                testing::setParameter(processor, ids::release, static_cast<float>(release));
+                testing::setParameter(processor, ids::attackTime, attack);
+                testing::setParameter(processor, ids::releaseTime, release);
+                const float attackBefore = processor.getState().getAttackMs();
+                const float releaseBefore = processor.getState().getReleaseSeconds();
+                const bool autoBefore = processor.getState().isAutoRelease();
                 processor.setExtended(true);
                 auto& state = processor.getState();
                 INFO("ratio " << ratio << " attack " << attack << " release " << release);
                 REQUIRE(state.isExtended());
                 CHECK(lindirg::extendedRatioValues[state.getExtendedRatioIndex()] == lindirg::ratioValues[ratio]);
-                CHECK(lindirg::extendedAttackMs[state.getExtendedAttackIndex()] == lindirg::attackMs[attack]);
-
-                if (release == lindirg::releaseAutoIndex)
-                    CHECK(state.getExtendedReleaseIndex() == lindirg::extendedReleaseAutoIndex);
-                else
-                    CHECK(lindirg::extendedReleaseSeconds[state.getExtendedReleaseIndex()] == lindirg::releaseSeconds[release]);
+                CHECK(state.getAttackMs() == attackBefore);
+                CHECK(state.getReleaseSeconds() == releaseBefore);
+                CHECK(state.isAutoRelease() == autoBefore);
             }
         }
     }
@@ -191,8 +191,8 @@ TEST_CASE("Turning Extended on starts from the console switch positions, so the 
         {
             testing::setParameter(*processor, ids::threshold, -30.0f);
             testing::setParameter(*processor, ids::ratio, static_cast<float>(ratio));
-            testing::setParameter(*processor, ids::attack, 1.0f);
-            testing::setParameter(*processor, ids::release, 4.0f);
+            testing::setParameter(*processor, ids::attackTime, 0.3f);
+            testing::setParameter(*processor, ids::releaseTime, lindirg::releaseTimeAuto);
         }
 
         turnedOn.setExtended(true);
@@ -436,7 +436,7 @@ TEST_CASE("Extended and its controls go with A/B and undo")
     CHECK(fresh.getState().getRatio() == 10.0f);
 }
 
-TEST_CASE("The EXT lamp swaps the console switches for the extended ones and shows Range")
+TEST_CASE("The EXT lamp swaps the ratio switch for the extended one and shows Range")
 {
     LindirGBusAudioProcessor processor;
     testing::prepare(processor, 2, rate, 512);
@@ -444,8 +444,8 @@ TEST_CASE("The EXT lamp swaps the console switches for the extended ones and sho
     auto* editor = dynamic_cast<lindirg::PluginEditor*>(base.get());
     REQUIRE(editor != nullptr);
 
-    const char* console[] = { ids::ratio, ids::attack, ids::release };
-    const char* extras[] = { ids::extendedRatio, ids::extendedAttack, ids::extendedRelease, ids::range };
+    const char* console[] = { ids::ratio };
+    const char* extras[] = { ids::extendedRatio, ids::range };
 
     const auto check = [&](bool on)
     {
@@ -464,6 +464,17 @@ TEST_CASE("The EXT lamp swaps the console switches for the extended ones and sho
             REQUIRE(editor->findKnob(id) != nullptr);
             CHECK(editor->findKnob(id)->isVisible() == on);
         }
+
+        // Attack and release are the same continuous knobs either way.
+        for (const char* id : { ids::attackTime, ids::releaseTime })
+        {
+            INFO(id);
+            REQUIRE(editor->findKnob(id) != nullptr);
+            CHECK(editor->findKnob(id)->isVisible());
+        }
+
+        for (const char* id : { ids::attack, ids::release, ids::extendedAttack, ids::extendedRelease })
+            CHECK(editor->findKnob(id) == nullptr);
     };
 
     check(false);
